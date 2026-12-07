@@ -27,7 +27,7 @@ The interface is provider-agnostic, but the current session adapter supports [Cl
 ```sh
 git clone https://github.com/farbodsalimi/wherewasai.git
 cd wherewasai
-go build -o wherewasai .
+go build -o wherewasai ./cmd/wherewasai
 install wherewasai ~/bin/wherewasai
 ```
 

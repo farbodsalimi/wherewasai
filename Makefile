@@ -4,10 +4,10 @@ PREFIX ?= $(HOME)/bin
 .PHONY: build install test lint fmt clean
 
 build:
-	go build -o $(BINARY) .
+	go build -o $(BINARY) ./cmd/wherewasai
 
 install:
-	go build -o $(PREFIX)/$(BINARY) .
+	go build -o $(PREFIX)/$(BINARY) ./cmd/wherewasai
 
 test:
 	go test ./...
