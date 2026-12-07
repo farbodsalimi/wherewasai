@@ -1,0 +1,118 @@
+package tui
+
+import (
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func TestModelFiltersAndSelects(t *testing.T) {
+	model := newModel([]Item{
+		{ID: "new", Prompt: "add authentication"},
+		{ID: "old", Prompt: "fix parser"},
+	}, nil)
+
+	updated, _ := model.Update(key("parser"))
+	model = updated.(Model)
+	if len(model.results) != 1 || model.items[model.results[0].Index].ID != "old" {
+		t.Fatalf("filter selected results = %+v", model.results)
+	}
+
+	updated, command := model.Update(specialKey(tea.KeyEnter))
+	model = updated.(Model)
+	if command == nil {
+		t.Fatal("enter did not quit")
+	}
+	if model.selectedID != "old" {
+		t.Fatalf("selected ID = %q, want old", model.selectedID)
+	}
+}
+
+func TestModelNavigation(t *testing.T) {
+	model := newModel([]Item{{ID: "one"}, {ID: "two"}, {ID: "three"}}, nil)
+	model.height = 4
+
+	updated, _ := model.Update(specialKey(tea.KeyDown))
+	model = updated.(Model)
+	if model.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1", model.cursor)
+	}
+
+	updated, _ = model.Update(specialKey(tea.KeyPgDown))
+	model = updated.(Model)
+	if model.cursor != 2 {
+		t.Fatalf("cursor = %d, want 2", model.cursor)
+	}
+}
+
+func TestModelCachesPreview(t *testing.T) {
+	calls := 0
+	model := newModel([]Item{
+		{ID: "same", Prompt: "first prompt"},
+		{ID: "same", Prompt: "second prompt"},
+	}, func(id string) (string, error) {
+		calls++
+		return "preview for " + id, nil
+	})
+
+	command := model.Init()
+	updated, _ := model.Update(command())
+	model = updated.(Model)
+	if calls != 1 {
+		t.Fatalf("preview calls = %d, want 1", calls)
+	}
+
+	updated, command = model.Update(specialKey(tea.KeyDown))
+	model = updated.(Model)
+	if command != nil {
+		t.Fatal("cached preview triggered another command")
+	}
+	if model.previewText != "preview for same" {
+		t.Fatalf("preview text = %q", model.previewText)
+	}
+}
+
+func TestModelTogglesNarrowPreview(t *testing.T) {
+	model := newModel([]Item{{ID: "one"}}, nil)
+	model.width = narrowWidth - 1
+
+	updated, _ := model.Update(specialKey(tea.KeyTab))
+	model = updated.(Model)
+	if !model.previewOnNarrow {
+		t.Fatal("tab did not show narrow preview")
+	}
+}
+
+func TestModelScrollsFocusedPreview(t *testing.T) {
+	model := newModel([]Item{{ID: "one"}}, nil)
+	model.width = 120
+	model.height = 6
+	model.previewText = "one\ntwo\nthree\nfour\nfive\nsix"
+	model.previewFocused = true
+
+	updated, _ := model.Update(specialKey(tea.KeyDown))
+	model = updated.(Model)
+	if model.previewScroll != 1 {
+		t.Fatalf("preview scroll = %d, want 1", model.previewScroll)
+	}
+
+	updated, _ = model.Update(specialKey(tea.KeyPgDown))
+	model = updated.(Model)
+	if model.previewScroll != 3 {
+		t.Fatalf("preview scroll = %d, want clamped value 3", model.previewScroll)
+	}
+
+	updated, _ = model.Update(specialKey(tea.KeyPgUp))
+	model = updated.(Model)
+	if model.previewScroll != 0 {
+		t.Fatalf("preview scroll = %d, want 0", model.previewScroll)
+	}
+}
+
+func key(text string) tea.KeyPressMsg {
+	return tea.KeyPressMsg(tea.Key{Text: text, Code: tea.KeyExtended})
+}
+
+func specialKey(code rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg(tea.Key{Code: code})
+}

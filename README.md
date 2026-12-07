@@ -10,7 +10,7 @@ Pick up an old AI coding session where you left off.
 - Searches across every user prompt in every session
 - Previews the full conversation while you browse
 - Resumes the selected session in its AI coding assistant
-- Embeds fzf, so no separate fzf installation is required
+- Includes a responsive terminal UI with built-in fuzzy search
 - Filters out tool results, subagent messages, and harness metadata
 
 ## Provider Support
@@ -47,13 +47,13 @@ Open the interactive session picker:
 wherewasai --find
 ```
 
-The shorter `-f` flag works too. Type to search your previous prompts, use the arrow keys to browse matches, and press Enter to resume a session.
+The shorter `-f` flag works too. Type to search your previous prompts, use the arrow keys to browse matches, and press Enter to resume a session. Press Tab to focus the conversation preview and scroll it with the arrow or page keys. On narrow terminals, Tab switches between the results and preview panes.
 
 ## How It Works
 
 `wherewasai` resolves the current directory, finds the corresponding session data for the configured AI coding assistant, and extracts the useful conversation text. The current Claude Code adapter reads JSONL files under `~/.claude/projects`.
 
-The interactive picker runs fzf as an embedded Go library. Selecting a result replaces `wherewasai` with:
+The interactive picker uses Bubble Tea and Lip Gloss for its terminal UI and `sahilm/fuzzy` for ranked prompt matching. Conversation previews are loaded directly from the provider's session data. Selecting a result replaces `wherewasai` with:
 
 ```sh
 claude --resume <session-id>
