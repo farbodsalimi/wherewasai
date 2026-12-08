@@ -9,6 +9,7 @@ import (
 
 	"github.com/farbodsalimi/wherewasai/internal/claude"
 	"github.com/farbodsalimi/wherewasai/internal/opencode"
+	"github.com/farbodsalimi/wherewasai/internal/pi"
 	"github.com/farbodsalimi/wherewasai/internal/session"
 	"github.com/farbodsalimi/wherewasai/internal/tui"
 )
@@ -120,6 +121,10 @@ func newProviders(currentDir string) ([]provider, error) {
 	if err != nil {
 		return nil, err
 	}
+	piDir, err := pi.Locate(currentDir)
+	if err != nil {
+		return nil, err
+	}
 	return []provider{
 		{
 			name:    "claude",
@@ -132,6 +137,12 @@ func newProviders(currentDir string) ([]provider, error) {
 			load:    func(dir string) ([]session.Session, error) { return opencode.LoadSessions(database, dir) },
 			preview: func(output io.Writer, id string) error { return opencode.Preview(output, database, id) },
 			resume:  opencode.Resume,
+		},
+		{
+			name:    "pi",
+			load:    func(dir string) ([]session.Session, error) { return pi.LoadSessions(piDir, dir) },
+			preview: func(output io.Writer, id string) error { return pi.Preview(output, piDir, id) },
+			resume:  pi.Resume,
 		},
 	}, nil
 }

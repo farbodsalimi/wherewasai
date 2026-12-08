@@ -19,7 +19,7 @@ The interface is provider-agnostic, but the current session adapter supports [Cl
 
 ## Requirements
 
-- A supported AI coding assistant: Claude Code (`claude`) or OpenCode (`opencode`)
+- A supported AI coding assistant: Claude Code (`claude`), OpenCode (`opencode`), or pi (`pi`)
 - Go 1.27 or later to build from source
 
 ## Install
