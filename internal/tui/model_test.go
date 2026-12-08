@@ -15,8 +15,8 @@ func TestModelFiltersAndSelects(t *testing.T) {
 
 	updated, _ := model.Update(typed("parser"))
 	model = updated.(Model)
-	if len(model.results) != 1 || model.items[model.results[0].Index].ID != "old" {
-		t.Fatalf("filter selected results = %+v", model.results)
+	if len(model.groups) != 1 || model.groups[0].id != "old" {
+		t.Fatalf("filtered groups = %+v", model.groups)
 	}
 
 	updated, command := model.Update(specialKey(tea.KeyEnter))
@@ -125,4 +125,24 @@ func typed(text string) tea.KeyPressMsg {
 
 func specialKey(code rune) tea.KeyPressMsg {
 	return tea.KeyPressMsg(tea.Key{Code: code})
+}
+
+func TestModelGroupsPromptsBySession(t *testing.T) {
+	model := newModel([]Item{
+		{ID: "a", Prompt: "fix parser"},
+		{ID: "b", Prompt: "add parser tests"},
+		{ID: "a", Prompt: "parser still broken"},
+	}, nil)
+
+	updated, _ := model.Update(typed("parser"))
+	model = updated.(Model)
+	if len(model.groups) != 2 {
+		t.Fatalf("groups = %d, want 2", len(model.groups))
+	}
+	if got := model.groups[0]; got.id != "a" || len(got.hits) != 2 {
+		t.Fatalf("first group = %+v, want session a with 2 hits", got)
+	}
+	if model.sessionCount != 2 {
+		t.Fatalf("session count = %d, want 2", model.sessionCount)
+	}
 }

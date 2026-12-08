@@ -37,6 +37,7 @@ func (m *Model) syncPreview() {
 	default:
 		content = m.renderMarkdown(m.previewID, m.previewText, width)
 	}
+	content = m.renderMatches(width) + content
 
 	if content == m.previewContent {
 		return

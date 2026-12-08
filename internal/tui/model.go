@@ -22,7 +22,8 @@ type previewMsg struct {
 type Model struct {
 	items           []Item
 	candidates      []string
-	results         []search.Result
+	groups          []group
+	sessionCount    int
 	query           string
 	cursor          int
 	offset          int
@@ -50,15 +51,16 @@ func newModel(items []Item, preview PreviewFunc) Model {
 		candidates[i] = item.Prompt
 	}
 	return Model{
-		items:      items,
-		candidates: candidates,
-		results:    search.Find("", candidates),
-		preview:    preview,
-		previews:   make(map[string]string),
-		rendered:   make(map[renderKey]string),
-		viewport:   newPreviewViewport(),
-		keys:       newKeyMap(),
-		help:       help.New(),
+		items:        items,
+		candidates:   candidates,
+		groups:       groupResults(items, search.Find("", candidates)),
+		sessionCount: countSessions(items),
+		preview:      preview,
+		previews:     make(map[string]string),
+		rendered:     make(map[renderKey]string),
+		viewport:     newPreviewViewport(),
+		keys:         newKeyMap(),
+		help:         help.New(),
 	}
 }
 
@@ -115,9 +117,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.down):
 		return m.scroll(1)
 	case key.Matches(msg, m.keys.pageUp):
-		return m.scroll(-m.pageSize())
+		return m.page(-1)
 	case key.Matches(msg, m.keys.pageDown):
-		return m.scroll(m.pageSize())
+		return m.page(1)
 	case key.Matches(msg, m.keys.focus):
 		if m.width < narrowWidth {
 			m.previewOnNarrow = !m.previewOnNarrow
@@ -147,17 +149,17 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) setQuery(query string) (tea.Model, tea.Cmd) {
 	m.query = query
-	m.results = search.Find(query, m.candidates)
+	m.groups = groupResults(m.items, search.Find(query, m.candidates))
 	m.cursor = 0
 	m.offset = 0
 	return m, m.loadSelectedPreview()
 }
 
 func (m Model) move(delta int) (tea.Model, tea.Cmd) {
-	if len(m.results) == 0 {
+	if len(m.groups) == 0 {
 		return m, nil
 	}
-	m.cursor = max(0, min(m.cursor+delta, len(m.results)-1))
+	m.cursor = max(0, min(m.cursor+delta, len(m.groups)-1))
 	m.ensureVisible()
 	return m, m.loadSelectedPreview()
 }
@@ -168,6 +170,14 @@ func (m Model) scroll(delta int) (tea.Model, tea.Cmd) {
 		return m.scrollPreview(delta)
 	}
 	return m.move(delta)
+}
+
+// page moves the focused pane by one screen.
+func (m Model) page(direction int) (tea.Model, tea.Cmd) {
+	if m.previewActive() {
+		return m.scrollPreview(direction * m.pageSize())
+	}
+	return m.move(direction * m.visibleRows())
 }
 
 // updateKeyHelp describes what tab does from the focused pane.
@@ -216,14 +226,14 @@ func (m Model) previewSize() (int, int) {
 }
 
 func (m *Model) ensureVisible() {
-	pageSize := m.pageSize()
+	pageSize := m.visibleRows()
 	if m.cursor < m.offset {
 		m.offset = m.cursor
 	}
 	if m.cursor >= m.offset+pageSize {
 		m.offset = m.cursor - pageSize + 1
 	}
-	maxOffset := max(0, len(m.results)-pageSize)
+	maxOffset := max(0, len(m.groups)-pageSize)
 	m.offset = min(m.offset, maxOffset)
 }
 
@@ -237,11 +247,16 @@ func (m Model) pageSize() int {
 	return max(1, height-2-paneFrame)
 }
 
+// visibleRows is how many sessions fit in the list pane.
+func (m Model) visibleRows() int {
+	return max(1, (m.pageSize()+1)/rowHeight)
+}
+
 func (m Model) selectedItem() (Item, bool) {
-	if m.cursor < 0 || m.cursor >= len(m.results) {
+	if m.cursor < 0 || m.cursor >= len(m.groups) {
 		return Item{}, false
 	}
-	return m.items[m.results[m.cursor].Index], true
+	return m.items[m.groups[m.cursor].hits[0].Index], true
 }
 
 func (m *Model) loadSelectedPreview() tea.Cmd {

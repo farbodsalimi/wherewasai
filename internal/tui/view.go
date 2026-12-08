@@ -75,7 +75,7 @@ func (m Model) renderHeader(width int) string {
 	if query == "" {
 		query = dimStyle.Render("Search prompts")
 	}
-	count := fmt.Sprintf("%d/%d", len(m.results), len(m.items))
+	count := fmt.Sprintf("%d/%d sessions", len(m.groups), m.sessionCount)
 	prefix := accentStyle.Render("wherewasai") + "  > "
 	available := max(1, width-lipgloss.Width(prefix)-len(count)-2)
 	line := prefix + truncate(query, available)
@@ -93,27 +93,67 @@ func (m Model) renderFooter(width int) string {
 
 func (m Model) renderList(width, height int) string {
 	lines := make([]string, 0, height)
-	if len(m.results) == 0 {
-		lines = append(lines, dimStyle.Render("No matching prompts"))
+	if len(m.groups) == 0 {
+		lines = append(lines, dimStyle.Render("No matching sessions"))
 	} else {
-		end := min(len(m.results), m.offset+height)
-		for visibleIndex := m.offset; visibleIndex < end; visibleIndex++ {
-			result := m.results[visibleIndex]
-			item := m.items[result.Index]
-			marker := "  "
-			style := lipgloss.NewStyle()
-			if visibleIndex == m.cursor {
-				marker = accentStyle.Render("> ")
-				style = selectedStyle
-			}
-			dateWidth := min(16, max(0, width/3))
-			promptWidth := max(1, width-2-dateWidth-1)
-			date := dimStyle.Render(fit(item.Date, dateWidth))
-			prompt := highlight(item.Prompt, result.MatchedIndexes, promptWidth)
-			lines = append(lines, style.Render(marker+date+" "+prompt))
+		end := min(len(m.groups), m.offset+m.visibleRows())
+		for index := m.offset; index < end; index++ {
+			lines = append(lines, m.renderRow(m.groups[index], index == m.cursor, width)...)
 		}
 	}
 	return padLines(lines, width, height)
+}
+
+// rowHeight is the number of lines one session takes in the list: its best
+// matching prompt, a description, and a blank separator.
+const rowHeight = 3
+
+// renderRow draws one session: the best matching prompt as the title and,
+// below it, the date and how many prompts matched.
+func (m Model) renderRow(g group, selected bool, width int) []string {
+	marker, titleStyle := "  ", lipgloss.NewStyle()
+	if selected {
+		marker, titleStyle = accentStyle.Render("│ "), selectedStyle
+	}
+	best := g.hits[0]
+	title := highlight(m.items[best.Index].Prompt, best.MatchedIndexes, max(1, width-2))
+
+	noun := "prompt"
+	if m.query != "" {
+		noun = "match"
+	}
+	count := fmt.Sprintf("%d %s", len(g.hits), noun)
+	if len(g.hits) != 1 {
+		count += plural(noun)
+	}
+	description := truncate(g.date+" · "+count, max(1, width-2))
+
+	return []string{
+		marker + titleStyle.Render(title),
+		marker + dimStyle.Render(description),
+		"",
+	}
+}
+
+func plural(noun string) string {
+	if strings.HasSuffix(noun, "h") {
+		return "es"
+	}
+	return "s"
+}
+
+// renderMatches lists every prompt in the session that matched the query,
+// shown above the transcript in the preview.
+func (m Model) renderMatches(width int) string {
+	if m.query == "" || m.cursor < 0 || m.cursor >= len(m.groups) {
+		return ""
+	}
+	hits := m.groups[m.cursor].hits
+	lines := []string{accentStyle.Render(fmt.Sprintf("Matches (%d)", len(hits)))}
+	for _, hit := range hits {
+		lines = append(lines, "• "+highlight(m.items[hit.Index].Prompt, hit.MatchedIndexes, max(1, width-2)))
+	}
+	return strings.Join(lines, "\n") + "\n" + dimStyle.Render(strings.Repeat("─", width)) + "\n"
 }
 
 func highlight(value string, indexes []int, width int) string {
