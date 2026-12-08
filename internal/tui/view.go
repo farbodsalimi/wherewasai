@@ -14,6 +14,12 @@ var (
 	dimStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
 	matchStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Underline(true)
 	selectedStyle = lipgloss.NewStyle().Bold(true)
+	queryStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Bold(true)
+
+	searchBoxStyle = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("212")).
+			Padding(0, 1)
 
 	focusedPaneStyle = lipgloss.NewStyle().
 				Border(lipgloss.RoundedBorder()).
@@ -25,6 +31,9 @@ var (
 
 // paneFrame is the width and height a pane border adds around its content.
 const paneFrame = 2
+
+// headerHeight is the search box: one line of input inside a border.
+const headerHeight = 1 + paneFrame
 
 func (m Model) View() tea.View {
 	view := tea.NewView(m.render())
@@ -71,16 +80,18 @@ func pane(content string, focused bool) string {
 }
 
 func (m Model) renderHeader(width int) string {
-	query := m.query
-	if query == "" {
-		query = dimStyle.Render("Search prompts")
+	inner := max(1, width-paneFrame-2) // border plus one cell of padding each side
+	count := dimStyle.Render(fmt.Sprintf("%d/%d sessions", len(m.groups), m.sessionCount))
+	prefix := accentStyle.Render("wherewasai") + dimStyle.Render("  │  ") + accentStyle.Render("❯ ")
+	available := max(1, inner-lipgloss.Width(prefix)-lipgloss.Width(count)-3)
+	cursor := accentStyle.Render("█")
+	query := queryStyle.Render(truncate(m.query, available)) + cursor
+	if m.query == "" {
+		query = cursor + dimStyle.Render(truncate(" Search prompts", available))
 	}
-	count := fmt.Sprintf("%d/%d sessions", len(m.groups), m.sessionCount)
-	prefix := accentStyle.Render("wherewasai") + "  > "
-	available := max(1, width-lipgloss.Width(prefix)-len(count)-2)
-	line := prefix + truncate(query, available)
-	spaces := max(1, width-lipgloss.Width(line)-len(count))
-	return line + strings.Repeat(" ", spaces) + dimStyle.Render(count)
+	line := prefix + query
+	spaces := max(1, inner-lipgloss.Width(line)-lipgloss.Width(count))
+	return searchBoxStyle.Width(width).Render(line + strings.Repeat(" ", spaces) + count)
 }
 
 func (m Model) renderFooter(width int) string {

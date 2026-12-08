@@ -244,7 +244,7 @@ func (m Model) pageSize() int {
 	if height <= 0 {
 		height = 30
 	}
-	return max(1, height-2-paneFrame)
+	return max(1, height-headerHeight-1-paneFrame)
 }
 
 // visibleRows is how many sessions fit in the list pane.
