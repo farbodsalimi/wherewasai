@@ -21,17 +21,8 @@ type provider struct {
 	resume  func(id string) error
 }
 
-// Run executes the command for the supplied arguments.
-func Run(args []string, output io.Writer) error {
-	switch {
-	case len(args) > 0 && (args[0] == "-f" || args[0] == "--find"):
-		return find(output)
-	default:
-		return list(output)
-	}
-}
-
-func list(output io.Writer) error {
+// List prints a table of sessions for the current directory.
+func List(output io.Writer) error {
 	currentDir, sessions, _, err := load()
 	if err != nil {
 		return err
@@ -54,7 +45,8 @@ func list(output io.Writer) error {
 	return nil
 }
 
-func find(output io.Writer) error {
+// Find opens the session picker and resumes the selected session.
+func Find(output io.Writer) error {
 	currentDir, sessions, providers, err := load()
 	if err != nil {
 		return err

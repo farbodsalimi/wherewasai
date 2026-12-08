@@ -6,7 +6,7 @@ This file provides guidance to AI coding assistants working in this repository.
 
 ```sh
 make build      # ./wherewasai
-make install    # ~/bin/wherewasai (override with PREFIX=/usr/local/bin)
+make install    # go install into $GOBIN (default $GOPATH/bin)
 make test       # go test ./...
 make lint       # go vet + gofmt check
 make fmt        # gofmt -w
@@ -18,7 +18,7 @@ go test -run TestUserPrompts ./internal/claude   # single test
 
 A Go CLI that lists AI coding sessions for the current working directory and lets you fuzzy-find and resume one. Supported providers: Claude Code and OpenCode.
 
-- `cmd/wherewasai/main.go` is the process entrypoint and delegates command execution to the internal package.
+- `main.go` is the process entrypoint; `cmd/root.go` defines the Cobra root command and its flags, and delegates to `internal/wherewasai`.
 - `internal/wherewasai` coordinates command behavior.
 - `internal/claude` and `internal/opencode` contain each provider's session discovery, parsing, preview, and resume behavior. `internal/session` holds the shared `Session` type.
 - `internal/search` wraps `sahilm/fuzzy` with multi-term matching, stable recency ties, and rune indexes for highlighting.

@@ -19,19 +19,24 @@ The interface is provider-agnostic, but the current session adapter supports [Cl
 
 ## Requirements
 
-- A supported AI coding assistant (currently Claude Code, available as `claude`)
-- Go 1.26 or later to build from source
+- A supported AI coding assistant: Claude Code (`claude`) or OpenCode (`opencode`)
+- Go 1.27 or later to build from source
 
 ## Install
 
 ```sh
 git clone https://github.com/farbodsalimi/wherewasai.git
 cd wherewasai
-go build -o wherewasai ./cmd/wherewasai
-install wherewasai ~/bin/wherewasai
+make install
 ```
 
-Make sure `~/bin` is on your `PATH`.
+Or without cloning:
+
+```sh
+go install github.com/farbodsalimi/wherewasai@latest
+```
+
+Make sure the install directory is on your `PATH`.
 
 ## Usage
 
