@@ -19,6 +19,7 @@ var (
 func (m Model) View() tea.View {
 	view := tea.NewView(m.render())
 	view.AltScreen = true
+	view.MouseMode = tea.MouseModeCellMotion // mouse wheel scrolls the preview
 	view.WindowTitle = "wherewasai"
 	return view
 }
@@ -106,27 +107,6 @@ func (m Model) renderList(width, height int) string {
 		}
 	}
 	return padLines(lines, width, height)
-}
-
-func (m Model) renderPreview(width, height int) string {
-	lines := m.previewLines(width)
-	start := min(m.previewScroll, max(0, len(lines)-height))
-	end := min(len(lines), start+height)
-	lines = lines[start:end]
-	return padLines(lines, width, height)
-}
-
-func (m Model) previewLines(width int) []string {
-	var text string
-	switch {
-	case m.previewLoading:
-		text = dimStyle.Render("Loading preview...")
-	case m.previewText == "":
-		text = dimStyle.Render("No preview available")
-	default:
-		text = normalizePreview(m.previewText)
-	}
-	return strings.Split(lipgloss.Wrap(text, max(1, width), ""), "\n")
 }
 
 func highlight(value string, indexes []int, width int) string {

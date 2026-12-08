@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -85,27 +86,36 @@ func TestModelTogglesNarrowPreview(t *testing.T) {
 
 func TestModelScrollsFocusedPreview(t *testing.T) {
 	model := newModel([]Item{{ID: "one"}}, nil)
-	model.width = 120
-	model.height = 6
-	model.previewText = "one\ntwo\nthree\nfour\nfive\nsix"
+	model.previewID = "one"
+	model.previewText = strings.Repeat("line\n\n", 20)
 	model.previewFocused = true
-
-	updated, _ := model.Update(specialKey(tea.KeyDown))
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 12})
 	model = updated.(Model)
-	if model.previewScroll != 1 {
-		t.Fatalf("preview scroll = %d, want 1", model.previewScroll)
+	total, visible := model.viewport.TotalLineCount(), model.viewport.Height()
+	if total <= visible {
+		t.Fatalf("content lines = %d, viewport height = %d; want scrollable", total, visible)
 	}
 
-	updated, _ = model.Update(specialKey(tea.KeyPgDown))
+	updated, _ = model.Update(specialKey(tea.KeyDown))
 	model = updated.(Model)
-	if model.previewScroll != 3 {
-		t.Fatalf("preview scroll = %d, want clamped value 3", model.previewScroll)
+	if got := model.viewport.YOffset(); got != 1 {
+		t.Fatalf("preview offset = %d, want 1", got)
 	}
 
-	updated, _ = model.Update(specialKey(tea.KeyPgUp))
-	model = updated.(Model)
-	if model.previewScroll != 0 {
-		t.Fatalf("preview scroll = %d, want 0", model.previewScroll)
+	for range 10 {
+		updated, _ = model.Update(specialKey(tea.KeyPgDown))
+		model = updated.(Model)
+	}
+	if got, want := model.viewport.YOffset(), total-visible; got != want {
+		t.Fatalf("preview offset = %d, want clamped value %d", got, want)
+	}
+
+	for range 10 {
+		updated, _ = model.Update(specialKey(tea.KeyPgUp))
+		model = updated.(Model)
+	}
+	if got := model.viewport.YOffset(); got != 0 {
+		t.Fatalf("preview offset = %d, want 0", got)
 	}
 }
 

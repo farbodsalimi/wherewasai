@@ -104,7 +104,7 @@ func LoadSessions(directory string) ([]Session, error) {
 	return sessions, nil
 }
 
-// Preview prints the conversation text of a session.
+// Preview prints the conversation text of a session as markdown.
 func Preview(output io.Writer, directory, id string) error {
 	file, err := os.Open(filepath.Join(directory, filepath.Base(id)+".jsonl"))
 	if err != nil {
@@ -124,7 +124,11 @@ func Preview(output io.Writer, directory, id string) error {
 			continue
 		}
 		if text := strings.TrimSpace(cleanPrompt(parseContent(entry.Message.Content))); text != "" {
-			fmt.Fprintf(output, "── %s\n%s\n\n", entry.Type, text)
+			role := "User"
+			if entry.Type == "assistant" {
+				role = "Assistant"
+			}
+			fmt.Fprintf(output, "## %s\n\n%s\n\n", role, text)
 		}
 	}
 }

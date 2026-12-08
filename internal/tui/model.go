@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/farbodsalimi/wherewasai/internal/search"
@@ -31,8 +32,11 @@ type Model struct {
 	previewID       string
 	previewLoading  bool
 	previewFocused  bool
-	previewScroll   int
 	previewOnNarrow bool
+	previewContent  string
+	previewShownID  string
+	rendered        map[renderKey]string
+	viewport        viewport.Model
 	selectedID      string
 }
 
@@ -47,6 +51,8 @@ func newModel(items []Item, preview PreviewFunc) Model {
 		results:    search.Find("", candidates),
 		preview:    preview,
 		previews:   make(map[string]string),
+		rendered:   make(map[renderKey]string),
+		viewport:   newPreviewViewport(),
 	}
 }
 
@@ -60,8 +66,13 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.ensureVisible()
-		m.clampPreviewScroll()
+		m.syncPreview()
 		return m, nil
+
+	case tea.MouseWheelMsg:
+		var cmd tea.Cmd
+		m.viewport, cmd = m.viewport.Update(msg)
+		return m, cmd
 
 	case previewMsg:
 		text := msg.text
@@ -73,7 +84,7 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.previewID = msg.id
 			m.previewText = text
 			m.previewLoading = false
-			m.previewScroll = 0
+			m.syncPreview()
 		}
 		return m, nil
 
@@ -153,8 +164,11 @@ func (m Model) move(delta int) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) scrollPreview(delta int) (tea.Model, tea.Cmd) {
-	m.previewScroll += delta
-	m.clampPreviewScroll()
+	if delta < 0 {
+		m.viewport.ScrollUp(-delta)
+	} else {
+		m.viewport.ScrollDown(delta)
+	}
 	return m, nil
 }
 
@@ -163,12 +177,6 @@ func (m Model) previewActive() bool {
 		return m.previewOnNarrow
 	}
 	return m.previewFocused
-}
-
-func (m *Model) clampPreviewScroll() {
-	width, height := m.previewSize()
-	maxScroll := max(0, len(m.previewLines(width))-height)
-	m.previewScroll = max(0, min(m.previewScroll, maxScroll))
 }
 
 func (m Model) previewSize() (int, int) {
@@ -207,12 +215,13 @@ func (m Model) selectedItem() (Item, bool) {
 }
 
 func (m *Model) loadSelectedPreview() tea.Cmd {
+	defer m.syncPreview()
+
 	item, ok := m.selectedItem()
 	if !ok || m.preview == nil {
 		m.previewID = ""
 		m.previewText = ""
 		m.previewLoading = false
-		m.previewScroll = 0
 		return nil
 	}
 	if item.ID == m.previewID && (m.previewLoading || m.previewText != "") {
@@ -222,14 +231,12 @@ func (m *Model) loadSelectedPreview() tea.Cmd {
 		m.previewID = item.ID
 		m.previewText = text
 		m.previewLoading = false
-		m.previewScroll = 0
 		return nil
 	}
 
 	m.previewID = item.ID
 	m.previewText = ""
 	m.previewLoading = true
-	m.previewScroll = 0
 	preview := m.preview
 	id := item.ID
 	return func() tea.Msg {
