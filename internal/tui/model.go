@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
@@ -37,6 +39,8 @@ type Model struct {
 	previewShownID  string
 	rendered        map[renderKey]string
 	viewport        viewport.Model
+	keys            keyMap
+	help            help.Model
 	selectedID      string
 }
 
@@ -53,6 +57,8 @@ func newModel(items []Item, preview PreviewFunc) Model {
 		previews:   make(map[string]string),
 		rendered:   make(map[renderKey]string),
 		viewport:   newPreviewViewport(),
+		keys:       newKeyMap(),
+		help:       help.New(),
 	}
 }
 
@@ -67,6 +73,7 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		m.ensureVisible()
 		m.syncPreview()
+		m.updateKeyHelp()
 		return m, nil
 
 	case tea.MouseWheelMsg:
@@ -95,43 +102,35 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c", "esc":
+	switch {
+	case key.Matches(msg, m.keys.quit):
 		return m, tea.Quit
-	case "enter":
+	case key.Matches(msg, m.keys.resume):
 		if item, ok := m.selectedItem(); ok {
 			m.selectedID = item.ID
 		}
 		return m, tea.Quit
-	case "up", "ctrl+p":
-		if m.previewActive() {
-			return m.scrollPreview(-1)
-		}
-		return m.move(-1)
-	case "down", "ctrl+n":
-		if m.previewActive() {
-			return m.scrollPreview(1)
-		}
-		return m.move(1)
-	case "pgup":
-		if m.previewActive() {
-			return m.scrollPreview(-m.pageSize())
-		}
-		return m.move(-m.pageSize())
-	case "pgdown":
-		if m.previewActive() {
-			return m.scrollPreview(m.pageSize())
-		}
-		return m.move(m.pageSize())
-	case "tab":
+	case key.Matches(msg, m.keys.up):
+		return m.scroll(-1)
+	case key.Matches(msg, m.keys.down):
+		return m.scroll(1)
+	case key.Matches(msg, m.keys.pageUp):
+		return m.scroll(-m.pageSize())
+	case key.Matches(msg, m.keys.pageDown):
+		return m.scroll(m.pageSize())
+	case key.Matches(msg, m.keys.focus):
 		if m.width < narrowWidth {
 			m.previewOnNarrow = !m.previewOnNarrow
 		} else {
 			m.previewFocused = !m.previewFocused
 		}
+		m.updateKeyHelp()
 		return m, nil
-	case "ctrl+u":
+	case key.Matches(msg, m.keys.clear):
 		return m.setQuery("")
+	}
+
+	switch msg.String() {
 	case "backspace", "delete":
 		runes := []rune(m.query)
 		if len(runes) > 0 {
@@ -163,6 +162,23 @@ func (m Model) move(delta int) (tea.Model, tea.Cmd) {
 	return m, m.loadSelectedPreview()
 }
 
+// scroll moves the focused pane: the session list or the preview.
+func (m Model) scroll(delta int) (tea.Model, tea.Cmd) {
+	if m.previewActive() {
+		return m.scrollPreview(delta)
+	}
+	return m.move(delta)
+}
+
+// updateKeyHelp describes what tab does from the focused pane.
+func (m *Model) updateKeyHelp() {
+	label := "focus preview"
+	if m.previewActive() {
+		label = "focus sessions"
+	}
+	m.keys.focus.SetHelp("tab", label)
+}
+
 func (m Model) scrollPreview(delta int) (tea.Model, tea.Cmd) {
 	if delta < 0 {
 		m.viewport.ScrollUp(-delta)
@@ -179,16 +195,24 @@ func (m Model) previewActive() bool {
 	return m.previewFocused
 }
 
-func (m Model) previewSize() (int, int) {
+// paneWidths returns the outer widths of the session list and preview panes.
+// Below narrowWidth only one pane is shown, using the full width.
+func (m Model) paneWidths() (int, int) {
 	width := m.width
 	if width <= 0 {
 		width = 100
 	}
-	if width >= narrowWidth {
-		listWidth := max(40, width*2/5)
-		width = max(1, width-listWidth-3)
+	if width < narrowWidth {
+		return width, width
 	}
-	return width, m.pageSize()
+	listWidth := max(40, width*2/5)
+	return listWidth, max(paneFrame+1, width-listWidth)
+}
+
+// previewSize returns the inner size of the preview pane.
+func (m Model) previewSize() (int, int) {
+	_, width := m.paneWidths()
+	return max(1, width-paneFrame), m.pageSize()
 }
 
 func (m *Model) ensureVisible() {
@@ -203,8 +227,14 @@ func (m *Model) ensureVisible() {
 	m.offset = min(m.offset, maxOffset)
 }
 
+// pageSize is the inner height of a pane: the window minus the header,
+// footer, and pane borders.
 func (m Model) pageSize() int {
-	return max(1, m.height-3)
+	height := m.height
+	if height <= 0 {
+		height = 30
+	}
+	return max(1, height-2-paneFrame)
 }
 
 func (m Model) selectedItem() (Item, bool) {

@@ -13,7 +13,7 @@ func TestModelFiltersAndSelects(t *testing.T) {
 		{ID: "old", Prompt: "fix parser"},
 	}, nil)
 
-	updated, _ := model.Update(key("parser"))
+	updated, _ := model.Update(typed("parser"))
 	model = updated.(Model)
 	if len(model.results) != 1 || model.items[model.results[0].Index].ID != "old" {
 		t.Fatalf("filter selected results = %+v", model.results)
@@ -119,7 +119,7 @@ func TestModelScrollsFocusedPreview(t *testing.T) {
 	}
 }
 
-func key(text string) tea.KeyPressMsg {
+func typed(text string) tea.KeyPressMsg {
 	return tea.KeyPressMsg(tea.Key{Text: text, Code: tea.KeyExtended})
 }
 

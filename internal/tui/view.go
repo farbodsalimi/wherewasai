@@ -14,7 +14,17 @@ var (
 	dimStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
 	matchStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Underline(true)
 	selectedStyle = lipgloss.NewStyle().Bold(true)
+
+	focusedPaneStyle = lipgloss.NewStyle().
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(lipgloss.Color("63"))
+	blurredPaneStyle = lipgloss.NewStyle().
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(lipgloss.Color("238"))
 )
+
+// paneFrame is the width and height a pane border adds around its content.
+const paneFrame = 2
 
 func (m Model) View() tea.View {
 	view := tea.NewView(m.render())
@@ -32,28 +42,32 @@ func (m Model) render() string {
 	if height <= 0 {
 		height = 30
 	}
-	bodyHeight := max(1, height-3)
+	innerHeight := m.pageSize()
+	listWidth, previewWidth := m.paneWidths()
 
 	header := m.renderHeader(width)
 	footer := m.renderFooter(width)
+	list := pane(m.renderList(listWidth-paneFrame, innerHeight), !m.previewActive())
+	preview := pane(m.renderPreview(previewWidth-paneFrame, innerHeight), m.previewActive())
+
 	var body string
-	if width < narrowWidth {
-		if m.previewOnNarrow {
-			body = m.renderPreview(width, bodyHeight)
-		} else {
-			body = m.renderList(width, bodyHeight)
-		}
-	} else {
-		listWidth := max(40, width*2/5)
-		previewWidth := max(1, width-listWidth-3)
-		body = lipgloss.JoinHorizontal(
-			lipgloss.Top,
-			m.renderList(listWidth, bodyHeight),
-			dimStyle.Render(" | "),
-			m.renderPreview(previewWidth, bodyHeight),
-		)
+	switch {
+	case width >= narrowWidth:
+		body = lipgloss.JoinHorizontal(lipgloss.Top, list, preview)
+	case m.previewOnNarrow:
+		body = preview
+	default:
+		body = list
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
+}
+
+// pane wraps content in a border that is highlighted when the pane has focus.
+func pane(content string, focused bool) string {
+	if focused {
+		return focusedPaneStyle.Render(content)
+	}
+	return blurredPaneStyle.Render(content)
 }
 
 func (m Model) renderHeader(width int) string {
@@ -70,18 +84,11 @@ func (m Model) renderHeader(width int) string {
 }
 
 func (m Model) renderFooter(width int) string {
-	help := "up/down navigate  tab focus preview  enter resume  esc cancel"
-	if m.previewFocused && width >= narrowWidth {
-		help = "up/down scroll preview  tab focus results  enter resume  esc cancel"
-	}
-	if width < narrowWidth {
-		if m.previewOnNarrow {
-			help = "up/down scroll preview  tab show results  enter resume  esc cancel"
-		} else {
-			help = "up/down navigate  tab show preview  enter resume  esc cancel"
-		}
-	}
-	return dimStyle.Render(truncate(help, width))
+	scroll := dimStyle.Render(fmt.Sprintf("%3.f%%", m.viewport.ScrollPercent()*100))
+	m.help.SetWidth(max(1, width-lipgloss.Width(scroll)-1))
+	help := m.help.ShortHelpView(m.keys.shortHelp())
+	spaces := max(1, width-lipgloss.Width(help)-lipgloss.Width(scroll))
+	return help + strings.Repeat(" ", spaces) + scroll
 }
 
 func (m Model) renderList(width, height int) string {
