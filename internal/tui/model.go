@@ -5,6 +5,7 @@ import (
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
@@ -24,7 +25,7 @@ type Model struct {
 	candidates      []string
 	groups          []group
 	sessionCount    int
-	query           string
+	input           textinput.Model
 	cursor          int
 	offset          int
 	width           int
@@ -61,6 +62,7 @@ func newModel(items []Item, preview PreviewFunc) Model {
 		viewport:     newPreviewViewport(),
 		keys:         newKeyMap(),
 		help:         help.New(),
+		input:        newSearchInput(),
 	}
 }
 
@@ -73,6 +75,7 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		m.input.SetWidth(m.inputWidth())
 		m.ensureVisible()
 		m.syncPreview()
 		m.updateKeyHelp()
@@ -129,30 +132,25 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.updateKeyHelp()
 		return m, nil
 	case key.Matches(msg, m.keys.clear):
-		return m.setQuery("")
+		m.input.Reset()
+		return m.search(nil)
 	}
 
-	switch msg.String() {
-	case "backspace", "delete":
-		runes := []rune(m.query)
-		if len(runes) > 0 {
-			return m.setQuery(string(runes[:len(runes)-1]))
-		}
-		return m, nil
+	query := m.input.Value()
+	var cmd tea.Cmd
+	m.input, cmd = m.input.Update(msg)
+	if m.input.Value() == query {
+		return m, cmd
 	}
-
-	if text := msg.Key().Text; text != "" {
-		return m.setQuery(m.query + text)
-	}
-	return m, nil
+	return m.search(cmd)
 }
 
-func (m Model) setQuery(query string) (tea.Model, tea.Cmd) {
-	m.query = query
-	m.groups = groupResults(m.items, search.Find(query, m.candidates))
+// search reruns the query and selects the best match.
+func (m Model) search(cmd tea.Cmd) (tea.Model, tea.Cmd) {
+	m.groups = groupResults(m.items, search.Find(m.input.Value(), m.candidates))
 	m.cursor = 0
 	m.offset = 0
-	return m, m.loadSelectedPreview()
+	return m, tea.Batch(cmd, m.loadSelectedPreview())
 }
 
 func (m Model) move(delta int) (tea.Model, tea.Cmd) {

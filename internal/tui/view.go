@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -40,6 +41,12 @@ func (m Model) View() tea.View {
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeCellMotion // mouse wheel scrolls the preview
 	view.WindowTitle = "wherewasai"
+	if cursor := m.input.Cursor(); cursor != nil {
+		// The input sits after the border, padding, and brand in the header.
+		cursor.X += 2 + lipgloss.Width(headerBrand)
+		cursor.Y++
+		view.Cursor = cursor
+	}
 	return view
 }
 
@@ -79,19 +86,43 @@ func pane(content string, focused bool) string {
 	return blurredPaneStyle.Render(content)
 }
 
+// headerBrand precedes the search input in the header.
+var headerBrand = accentStyle.Render("wherewasai") + dimStyle.Render("  │  ")
+
 func (m Model) renderHeader(width int) string {
 	inner := max(1, width-paneFrame-2) // border plus one cell of padding each side
-	count := dimStyle.Render(fmt.Sprintf("%d/%d sessions", len(m.groups), m.sessionCount))
-	prefix := accentStyle.Render("wherewasai") + dimStyle.Render("  │  ") + accentStyle.Render("❯ ")
-	available := max(1, inner-lipgloss.Width(prefix)-lipgloss.Width(count)-3)
-	cursor := accentStyle.Render("█")
-	query := queryStyle.Render(truncate(m.query, available)) + cursor
-	if m.query == "" {
-		query = cursor + dimStyle.Render(truncate(" Search prompts", available))
-	}
-	line := prefix + query
+	line := headerBrand + m.input.View()
+	count := m.renderCount()
 	spaces := max(1, inner-lipgloss.Width(line)-lipgloss.Width(count))
 	return searchBoxStyle.Width(width).Render(line + strings.Repeat(" ", spaces) + count)
+}
+
+func (m Model) renderCount() string {
+	return dimStyle.Render(fmt.Sprintf("%d/%d sessions", len(m.groups), m.sessionCount))
+}
+
+// inputWidth is how many cells the query may use before it scrolls,
+// leaving room for the brand and the widest session count.
+func (m Model) inputWidth() int {
+	inner := m.width - paneFrame - 2
+	widest := lipgloss.Width(fmt.Sprintf("%d/%d sessions", m.sessionCount, m.sessionCount))
+	return max(1, inner-lipgloss.Width(headerBrand)-lipgloss.Width(m.input.Prompt)-widest-2)
+}
+
+func newSearchInput() textinput.Model {
+	input := textinput.New()
+	input.Prompt = "❯ "
+	input.Placeholder = "Search prompts"
+	input.SetVirtualCursor(false)
+	styles := textinput.DefaultDarkStyles()
+	styles.Focused.Prompt = accentStyle
+	styles.Focused.Text = queryStyle
+	styles.Focused.Placeholder = dimStyle
+	styles.Cursor.Color = lipgloss.Color("63")
+	styles.Cursor.Shape = tea.CursorBar
+	input.SetStyles(styles)
+	input.Focus()
+	return input
 }
 
 func (m Model) renderFooter(width int) string {
@@ -130,7 +161,7 @@ func (m Model) renderRow(g group, selected bool, width int) []string {
 	title := highlight(m.items[best.Index].Prompt, best.MatchedIndexes, max(1, width-2))
 
 	noun := "prompt"
-	if m.query != "" {
+	if m.input.Value() != "" {
 		noun = "match"
 	}
 	count := fmt.Sprintf("%d %s", len(g.hits), noun)
@@ -160,7 +191,7 @@ func plural(noun string) string {
 // renderMatches lists every prompt in the session that matched the query,
 // shown above the transcript in the preview.
 func (m Model) renderMatches(width int) string {
-	if m.query == "" || m.cursor < 0 || m.cursor >= len(m.groups) {
+	if m.input.Value() == "" || m.cursor < 0 || m.cursor >= len(m.groups) {
 		return ""
 	}
 	hits := m.groups[m.cursor].hits
