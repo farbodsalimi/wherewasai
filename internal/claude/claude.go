@@ -9,18 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"syscall"
-	"time"
-)
 
-type Session struct {
-	ID       string
-	Modified time.Time
-	Prompt   string
-	Prompts  []string
-}
+	"github.com/farbodsalimi/wherewasai/internal/session"
+)
 
 type logEntry struct {
 	Type        string `json:"type"`
@@ -36,30 +29,23 @@ type contentBlock struct {
 	Text string `json:"text"`
 }
 
-// Locate returns the current directory and its Claude sessions directory.
-func Locate() (string, string, error) {
-	currentDir, err := os.Getwd()
-	if err != nil {
-		return "", "", fmt.Errorf("get current directory: %w", err)
-	}
-	if resolved, resolveErr := filepath.EvalSymlinks(currentDir); resolveErr == nil {
-		currentDir = resolved
-	}
-
+// Locate returns the Claude sessions directory for currentDir, which must
+// already have its symlinks resolved.
+func Locate(currentDir string) (string, error) {
 	claudeHome := os.Getenv("CLAUDE_CONFIG_DIR")
 	if claudeHome == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", "", fmt.Errorf("get home directory: %w", err)
+			return "", fmt.Errorf("get home directory: %w", err)
 		}
 		claudeHome = filepath.Join(home, ".claude")
 	}
 
 	projectKey := strings.ReplaceAll(currentDir, string(filepath.Separator), "-")
-	return currentDir, filepath.Join(claudeHome, "projects", projectKey), nil
+	return filepath.Join(claudeHome, "projects", projectKey), nil
 }
 
-func LoadSessions(directory string) ([]Session, error) {
+func LoadSessions(directory string) ([]session.Session, error) {
 	entries, err := os.ReadDir(directory)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -68,7 +54,7 @@ func LoadSessions(directory string) ([]Session, error) {
 		return nil, fmt.Errorf("read sessions directory: %w", err)
 	}
 
-	var sessions []Session
+	var sessions []session.Session
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".jsonl" {
 			continue
@@ -87,20 +73,16 @@ func LoadSessions(directory string) ([]Session, error) {
 		if len(prompts) > 0 {
 			first = prompts[0]
 		}
-		sessions = append(sessions, Session{
+		sessions = append(sessions, session.Session{
+			Provider: "claude",
 			ID:       strings.TrimSuffix(entry.Name(), ".jsonl"),
 			Modified: info.ModTime(),
-			Prompt:   normalizePrompt(first),
+			Prompt:   session.Summary(first),
 			Prompts:  prompts,
 		})
 	}
 
-	sort.Slice(sessions, func(i, j int) bool {
-		if sessions[i].Modified.Equal(sessions[j].Modified) {
-			return sessions[i].ID < sessions[j].ID
-		}
-		return sessions[i].Modified.After(sessions[j].Modified)
-	})
+	session.SortNewest(sessions)
 	return sessions, nil
 }
 
@@ -197,17 +179,4 @@ func parseContent(content json.RawMessage) string {
 		}
 	}
 	return ""
-}
-
-func normalizePrompt(prompt string) string {
-	prompt = strings.Join(strings.Fields(prompt), " ")
-	if prompt == "" {
-		return "(no prompt)"
-	}
-
-	runes := []rune(prompt)
-	if len(runes) > 80 {
-		return string(runes[:77]) + "..."
-	}
-	return prompt
 }

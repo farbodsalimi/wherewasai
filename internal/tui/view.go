@@ -126,7 +126,11 @@ func (m Model) renderRow(g group, selected bool, width int) []string {
 	if len(g.hits) != 1 {
 		count += plural(noun)
 	}
-	description := truncate(g.date+" · "+count, max(1, width-2))
+	description := g.date + " · " + count
+	if g.source != "" {
+		description = g.source + " · " + description
+	}
+	description = truncate(description, max(1, width-2))
 
 	return []string{
 		marker + titleStyle.Render(title),

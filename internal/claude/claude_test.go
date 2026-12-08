@@ -30,13 +30,3 @@ func TestUserPrompts(t *testing.T) {
 		t.Fatalf("userPrompts() = %q, want %q", prompts, want)
 	}
 }
-
-func TestNormalizePrompt(t *testing.T) {
-	longPrompt := "12345678901234567890123456789012345678901234567890123456789012345678901234567890extra"
-	if got, want := normalizePrompt(longPrompt), longPrompt[:77]+"..."; got != want {
-		t.Fatalf("normalizePrompt() = %q, want %q", got, want)
-	}
-	if got := normalizePrompt(" \n\t "); got != "(no prompt)" {
-		t.Fatalf("normalizePrompt() = %q, want %q", got, "(no prompt)")
-	}
-}

@@ -4,10 +4,22 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 
 	"github.com/farbodsalimi/wherewasai/internal/claude"
+	"github.com/farbodsalimi/wherewasai/internal/opencode"
+	"github.com/farbodsalimi/wherewasai/internal/session"
 	"github.com/farbodsalimi/wherewasai/internal/tui"
 )
+
+// provider reads and resumes one AI coding tool's sessions.
+type provider struct {
+	name    string
+	load    func(currentDir string) ([]session.Session, error)
+	preview func(output io.Writer, id string) error
+	resume  func(id string) error
+}
 
 // Run executes the command for the supplied arguments.
 func Run(args []string, output io.Writer) error {
@@ -20,23 +32,20 @@ func Run(args []string, output io.Writer) error {
 }
 
 func list(output io.Writer) error {
-	currentDir, sessionsDir, err := claude.Locate()
-	if err != nil {
-		return err
-	}
-	sessions, err := claude.LoadSessions(sessionsDir)
+	currentDir, sessions, _, err := load()
 	if err != nil {
 		return err
 	}
 	if len(sessions) == 0 {
-		fmt.Fprintf(output, "No Claude sessions found for %s\n", currentDir)
+		fmt.Fprintf(output, "No sessions found for %s\n", currentDir)
 		return nil
 	}
 
-	fmt.Fprintf(output, "Claude sessions for %s\n\n", currentDir)
-	fmt.Fprintf(output, "%-36s  %-19s  %s\n", "SESSION ID", "LAST UPDATED", "FIRST PROMPT")
+	fmt.Fprintf(output, "Sessions for %s\n\n", currentDir)
+	fmt.Fprintf(output, "%-8s  %-36s  %-19s  %s\n", "PROVIDER", "SESSION ID", "LAST UPDATED", "FIRST PROMPT")
 	for _, session := range sessions {
-		fmt.Fprintf(output, "%-36s  %-19s  %s\n",
+		fmt.Fprintf(output, "%-8s  %-36s  %-19s  %s\n",
+			session.Provider,
 			session.ID,
 			session.Modified.Format("2006-01-02 15:04:05"),
 			session.Prompt,
@@ -46,25 +55,24 @@ func list(output io.Writer) error {
 }
 
 func find(output io.Writer) error {
-	currentDir, sessionsDir, err := claude.Locate()
-	if err != nil {
-		return err
-	}
-	sessions, err := claude.LoadSessions(sessionsDir)
+	currentDir, sessions, providers, err := load()
 	if err != nil {
 		return err
 	}
 	if len(sessions) == 0 {
-		fmt.Fprintf(output, "No Claude sessions found for %s\n", currentDir)
+		fmt.Fprintf(output, "No sessions found for %s\n", currentDir)
 		return nil
 	}
 
+	owners := make(map[string]provider, len(sessions))
 	items := make([]tui.Item, 0)
 	for _, session := range sessions {
+		owners[session.ID] = providers[session.Provider]
 		// One row per prompt, so matches stay readable and rank by score.
 		for _, prompt := range session.Prompts {
 			items = append(items, tui.Item{
 				ID:     session.ID,
+				Source: session.Provider,
 				Date:   session.Modified.Format("2006-01-02 15:04"),
 				Prompt: prompt,
 			})
@@ -72,11 +80,66 @@ func find(output io.Writer) error {
 	}
 	id, err := tui.Select(items, func(id string) (string, error) {
 		var preview bytes.Buffer
-		err := claude.Preview(&preview, sessionsDir, id)
+		err := owners[id].preview(&preview, id)
 		return preview.String(), err
 	})
 	if err != nil || id == "" {
 		return err
 	}
-	return claude.Resume(id)
+	return owners[id].resume(id)
+}
+
+// load returns the current directory and every provider's sessions for it,
+// newest first. A provider that fails is reported and skipped.
+func load() (string, []session.Session, map[string]provider, error) {
+	currentDir, err := os.Getwd()
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("get current directory: %w", err)
+	}
+	if resolved, resolveErr := filepath.EvalSymlinks(currentDir); resolveErr == nil {
+		currentDir = resolved
+	}
+
+	providers, err := newProviders(currentDir)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	byName := make(map[string]provider, len(providers))
+	var sessions []session.Session
+	for _, provider := range providers {
+		byName[provider.name] = provider
+		found, err := provider.load(currentDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "wherewasai: skipping %s sessions: %v\n", provider.name, err)
+			continue
+		}
+		sessions = append(sessions, found...)
+	}
+	session.SortNewest(sessions)
+	return currentDir, sessions, byName, nil
+}
+
+func newProviders(currentDir string) ([]provider, error) {
+	claudeDir, err := claude.Locate(currentDir)
+	if err != nil {
+		return nil, err
+	}
+	database, err := opencode.Locate()
+	if err != nil {
+		return nil, err
+	}
+	return []provider{
+		{
+			name:    "claude",
+			load:    func(string) ([]session.Session, error) { return claude.LoadSessions(claudeDir) },
+			preview: func(output io.Writer, id string) error { return claude.Preview(output, claudeDir, id) },
+			resume:  claude.Resume,
+		},
+		{
+			name:    "opencode",
+			load:    func(dir string) ([]session.Session, error) { return opencode.LoadSessions(database, dir) },
+			preview: func(output io.Writer, id string) error { return opencode.Preview(output, database, id) },
+			resume:  opencode.Resume,
+		},
+	}, nil
 }

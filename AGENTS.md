@@ -16,24 +16,25 @@ go test -run TestUserPrompts ./internal/claude   # single test
 
 ## What it does
 
-A Go CLI that lists AI coding sessions for the current working directory and lets you fuzzy-find and resume one. The current provider integration supports Claude Code.
+A Go CLI that lists AI coding sessions for the current working directory and lets you fuzzy-find and resume one. Supported providers: Claude Code and OpenCode.
 
 - `cmd/wherewasai/main.go` is the process entrypoint and delegates command execution to the internal package.
 - `internal/wherewasai` coordinates command behavior.
-- `internal/claude` contains the current provider's session discovery, parsing, preview, and resume behavior.
+- `internal/claude` and `internal/opencode` contain each provider's session discovery, parsing, preview, and resume behavior. `internal/session` holds the shared `Session` type.
 - `internal/search` wraps `sahilm/fuzzy` with multi-term matching, stable recency ties, and rune indexes for highlighting.
 - `internal/tui` contains the Bubble Tea model and Lip Gloss rendering.
 
 - `wherewasai` prints a table: session ID, last-modified time, first prompt.
-- `wherewasai -f` / `--find` opens the terminal picker. Selecting a row resumes it with the provider CLI; the current integration `syscall.Exec`s `claude --resume <id>`, replacing the process.
+- `wherewasai -f` / `--find` opens the terminal picker. Selecting a row resumes it with the provider CLI via `syscall.Exec` (`claude --resume <id>` or `opencode --session <id>`), replacing the process.
 
 ## Architecture notes
 
 - **Current provider session location**: for Claude Code, `claude.Locate()` maps the cwd (symlinks resolved) to `$CLAUDE_CONFIG_DIR` (default `~/.claude`) `/projects/<cwd with / replaced by ->`. Each session is a `<id>.jsonl` file there.
+- **OpenCode session location**: `$XDG_DATA_HOME` (default `~/.local/share`) `/opencode/opencode.db`, opened read-only. Sessions match on `session.directory`; child (`parent_id`) and archived sessions are skipped. Prompts are non-synthetic `text` parts of `user` messages. A missing database yields no sessions; a provider error is printed to stderr and that provider is skipped.
 - **Prompt extraction**: `userPrompts()` streams the JSONL and keeps only `type == "user"` entries that are not `isSidechain` (subagents) or `isMeta` (skill expansions). Tool-result-only messages yield no text and are dropped. `cleanPrompt()` strips harness-injected tags (`system-reminder`, `ide_opened_file`, `command-message`, `local-command-*`, `task-notification`) and unwraps `command-name`/`command-args` so slash commands read as `/name args`. Add new noise tags to the `noiseTags` regexp (Go regexp has no backreferences, so the tag list appears twice).
-- **Search**: one item is created per prompt. Every whitespace-separated query term must fuzzy-match the prompt. Scores are combined across terms, with source order breaking ties (recency, because `claude.LoadSessions()` sorts newest first).
+- **Search**: one item is created per prompt. Every whitespace-separated query term must fuzzy-match the prompt. Scores are combined across terms, with source order breaking ties (recency, because sessions from all providers are merged and sorted newest first).
 - **Terminal UI**: the Bubble Tea model owns filtering, navigation, responsive layout, and asynchronous preview caching. Wide terminals show results and preview side by side; narrow terminals use Tab to switch panes.
-- The table view truncates prompts to 80 runes (`normalizePrompt`). The picker uses full prompt text.
+- The table view truncates prompts to 80 runes (`session.Summary`). The picker uses full prompt text.
 
 ## Testing the picker
 

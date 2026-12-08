@@ -5,8 +5,9 @@ import "github.com/farbodsalimi/wherewasai/internal/search"
 // group is one session in the result list, with every prompt in it that
 // matched the query.
 type group struct {
-	id   string
-	date string
+	id     string
+	source string
+	date   string
 	// hits are the session's matching prompts, best match first.
 	hits []search.Result
 }
@@ -22,7 +23,7 @@ func groupResults(items []Item, results []search.Result) []group {
 		if !ok {
 			position = len(groups)
 			positions[item.ID] = position
-			groups = append(groups, group{id: item.ID, date: item.Date})
+			groups = append(groups, group{id: item.ID, source: item.Source, date: item.Date})
 		}
 		groups[position].hits = append(groups[position].hits, result)
 	}

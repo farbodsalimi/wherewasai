@@ -8,6 +8,7 @@ import (
 
 type Item struct {
 	ID     string
+	Source string
 	Date   string
 	Prompt string
 }
