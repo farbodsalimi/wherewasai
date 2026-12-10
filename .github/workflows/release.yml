@@ -1,0 +1,47 @@
+name: release
+
+# Tags main with the next version from its conventional commits (feat: minor,
+# fix: patch, !: major) and releases it.
+on: workflow_dispatch # manual trigger
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Tag next version
+        id: tag
+        run: |
+          go install github.com/caarlos0/svu/v3@latest
+          current=$(svu current)
+          next=$(svu next)
+          if [ "$next" = "$current" ]; then
+            echo "No releasable commits since $current"
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git tag "$next"
+          git push origin "$next"
+          echo "released=true" >> "$GITHUB_OUTPUT"
+
+      - uses: goreleaser/goreleaser-action@v6
+        if: steps.tag.outputs.released == 'true'
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
