@@ -115,14 +115,16 @@ func (m Model) renderRow(g group, selected bool, width int) []string {
 		count += plural(noun)
 	}
 	description := g.date + " · " + count
+	icon := ""
 	if g.source != "" {
 		description = g.source + " · " + description
+		icon = providerIcon(g.source)
 	}
-	description = truncate(description, max(1, width-2))
+	description = icon + dimStyle.Render(truncate(description, max(1, width-2-lipgloss.Width(icon))))
 
 	return []string{
 		marker + titleStyle.Render(title),
-		marker + dimStyle.Render(description),
+		marker + description,
 		"",
 	}
 }
@@ -198,11 +200,6 @@ func truncate(value string, width int) string {
 	return string(runes) + "..."
 }
 
-func fit(value string, width int) string {
-	value = truncate(value, width)
-	return value + strings.Repeat(" ", max(0, width-lipgloss.Width(value)))
-}
-
 func padLines(lines []string, width, height int) string {
 	if len(lines) > height {
 		lines = lines[:height]
@@ -215,4 +212,20 @@ func padLines(lines []string, width, height int) string {
 		lines[i] = line + strings.Repeat(" ", max(0, width-lipgloss.Width(line)))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// providerIcons mark each provider with its brand symbol and color.
+var providerIcons = map[string]string{
+	"claude":   lipgloss.NewStyle().Foreground(lipgloss.Color("#D97757")).Render("✻"),
+	"opencode": lipgloss.NewStyle().Foreground(lipgloss.Color("#FAB283")).Render("▣"),
+	"pi":       lipgloss.NewStyle().Foreground(lipgloss.Color("#8ABEB7")).Render("π"),
+}
+
+// providerIcon returns the icon and a trailing space for source, or "" for
+// an unknown provider.
+func providerIcon(source string) string {
+	if icon, ok := providerIcons[source]; ok {
+		return icon + " "
+	}
+	return ""
 }
