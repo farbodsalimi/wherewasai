@@ -20,6 +20,7 @@ type logEntry struct {
 	Type        string `json:"type"`
 	IsSidechain bool   `json:"isSidechain"`
 	IsMeta      bool   `json:"isMeta"`
+	Cwd         string `json:"cwd"`
 	Message     struct {
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
@@ -62,7 +63,11 @@ const maxProjectKey = 200
 // naming a project's sessions directory.
 var nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
-func LoadSessions(directory string) ([]session.Session, error) {
+// LoadSessions returns the sessions in directory that were started in
+// currentDir, which must already have its symlinks resolved. Different
+// directories can share a Claude project key, so each session's recorded cwd
+// is checked; sessions that record no cwd are kept.
+func LoadSessions(directory, currentDir string) ([]session.Session, error) {
 	entries, err := os.ReadDir(directory)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -82,9 +87,12 @@ func LoadSessions(directory string) ([]session.Session, error) {
 		if err != nil {
 			return nil, fmt.Errorf("inspect %s: %w", path, err)
 		}
-		prompts, err := userPrompts(path)
+		prompts, cwd, err := readSession(path)
 		if err != nil {
 			return nil, err
+		}
+		if cwd != "" && !sameDir(cwd, currentDir) {
+			continue
 		}
 		first := ""
 		if len(prompts) > 0 {
@@ -128,11 +136,16 @@ func Resume(id string) error {
 	return syscall.Exec(command, []string{"claude", "--resume", id}, os.Environ())
 }
 
-// userPrompts returns every prompt the user typed in a session, cleaned of
-// harness markup, with whitespace collapsed.
-func userPrompts(path string) ([]string, error) {
+// readSession returns every prompt the user typed in a session, cleaned of
+// harness markup, with whitespace collapsed, and the directory the session
+// started in.
+func readSession(path string) ([]string, string, error) {
 	var prompts []string
+	var cwd string
 	err := eachEntry(path, func(entry logEntry) {
+		if cwd == "" {
+			cwd = entry.Cwd
+		}
 		if entry.Type != "user" || entry.IsSidechain || entry.IsMeta {
 			return
 		}
@@ -142,9 +155,16 @@ func userPrompts(path string) ([]string, error) {
 		}
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return prompts, nil
+	return prompts, cwd, nil
+}
+
+func sameDir(sessionDir, currentDir string) bool {
+	if resolved, err := filepath.EvalSymlinks(sessionDir); err == nil {
+		sessionDir = resolved
+	}
+	return filepath.Clean(sessionDir) == filepath.Clean(currentDir)
 }
 
 // eachEntry calls visit for every parseable line of a session file. Claude

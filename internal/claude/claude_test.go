@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -25,13 +26,46 @@ func TestUserPrompts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prompts, err := userPrompts(path)
+	prompts, _, err := readSession(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"first prompt", "/review pr 12", "last"}
 	if !slices.Equal(prompts, want) {
-		t.Fatalf("userPrompts() = %q, want %q", prompts, want)
+		t.Fatalf("readSession() = %q, want %q", prompts, want)
+	}
+}
+
+func TestLoadSessionsMatchesCwd(t *testing.T) {
+	directory := t.TempDir()
+	currentDir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(currentDir); err == nil {
+		currentDir = resolved
+	}
+	sessions := map[string]string{
+		// my-app and my_app share a project key; only the cwd tells them apart.
+		"mine":   `{"type":"user","cwd":` + strconv.Quote(currentDir) + `,"message":{"content":"mine"}}`,
+		"other":  `{"type":"user","cwd":` + strconv.Quote(currentDir+"_other") + `,"message":{"content":"other"}}`,
+		"legacy": `{"type":"user","message":{"content":"legacy"}}`,
+	}
+	for id, line := range sessions {
+		if err := os.WriteFile(filepath.Join(directory, id+".jsonl"), []byte(line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	found, err := LoadSessions(directory, currentDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, s := range found {
+		ids = append(ids, s.ID)
+	}
+	slices.Sort(ids)
+	want := []string{"legacy", "mine"}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("LoadSessions() IDs = %q, want %q", ids, want)
 	}
 }
 

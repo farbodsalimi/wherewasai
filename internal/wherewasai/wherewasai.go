@@ -128,7 +128,7 @@ func newProviders(currentDir string) ([]provider, error) {
 	return []provider{
 		{
 			name:    "claude",
-			load:    func(string) ([]session.Session, error) { return claude.LoadSessions(claudeDir) },
+			load:    func(dir string) ([]session.Session, error) { return claude.LoadSessions(claudeDir, dir) },
 			preview: func(output io.Writer, id string) error { return claude.Preview(output, claudeDir, id) },
 			resume:  claude.Resume,
 		},
