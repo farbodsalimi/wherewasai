@@ -11,6 +11,10 @@
           {
             "type": "command",
             "command": "jq -r '.tool_input.file_path // empty' | grep -q '\\.go$' || exit 0; cd \"$CLAUDE_PROJECT_DIR\" && make go-tidy-check-all >&2 || exit 2"
+          },
+          {
+            "type": "command",
+            "command": "jq -r '.tool_input.file_path // empty' | grep -q '\\.go$' || exit 0; cd \"$CLAUDE_PROJECT_DIR\" && make golines >&2 || exit 2"
           }
         ]
       }

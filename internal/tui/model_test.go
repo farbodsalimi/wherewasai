@@ -76,8 +76,17 @@ func TestModelSelects(t *testing.T) {
 		wantQuit bool
 	}{
 		{name: "enter selects first row", keys: []tea.Msg{specialKey(tea.KeyEnter)}, wantID: "new", wantQuit: true},
-		{name: "enter selects filtered row", keys: []tea.Msg{typed("parser"), specialKey(tea.KeyEnter)}, wantID: "old", wantQuit: true},
-		{name: "enter with no match selects nothing", keys: []tea.Msg{typed("zzz"), specialKey(tea.KeyEnter)}, wantQuit: true},
+		{
+			name:     "enter selects filtered row",
+			keys:     []tea.Msg{typed("parser"), specialKey(tea.KeyEnter)},
+			wantID:   "old",
+			wantQuit: true,
+		},
+		{
+			name:     "enter with no match selects nothing",
+			keys:     []tea.Msg{typed("zzz"), specialKey(tea.KeyEnter)},
+			wantQuit: true,
+		},
 		{name: "escape quits without selecting", keys: []tea.Msg{specialKey(tea.KeyEscape)}, wantQuit: true},
 	}
 
@@ -102,8 +111,16 @@ func TestModelNavigation(t *testing.T) {
 		{name: "down", keys: []tea.Msg{specialKey(tea.KeyDown)}, wantCursor: 1},
 		{name: "down then up", keys: []tea.Msg{specialKey(tea.KeyDown), specialKey(tea.KeyUp)}, wantCursor: 0},
 		{name: "up clamps at top", keys: []tea.Msg{specialKey(tea.KeyUp)}, wantCursor: 0},
-		{name: "page down clamps at bottom", keys: []tea.Msg{specialKey(tea.KeyDown), specialKey(tea.KeyPgDown)}, wantCursor: 2},
-		{name: "page up returns to top", keys: []tea.Msg{specialKey(tea.KeyPgDown), specialKey(tea.KeyPgUp)}, wantCursor: 0},
+		{
+			name:       "page down clamps at bottom",
+			keys:       []tea.Msg{specialKey(tea.KeyDown), specialKey(tea.KeyPgDown)},
+			wantCursor: 2,
+		},
+		{
+			name:       "page up returns to top",
+			keys:       []tea.Msg{specialKey(tea.KeyPgDown), specialKey(tea.KeyPgUp)},
+			wantCursor: 0,
+		},
 	}
 
 	for _, tt := range tests {
@@ -208,7 +225,11 @@ func TestModelScrollsFocusedPreview(t *testing.T) {
 		want func(maxOffset int) int
 	}{
 		{name: "down scrolls one line", keys: repeat(tea.KeyDown, 1), want: func(int) int { return 1 }},
-		{name: "page down clamps at bottom", keys: repeat(tea.KeyPgDown, 10), want: func(maxOffset int) int { return maxOffset }},
+		{
+			name: "page down clamps at bottom",
+			keys: repeat(tea.KeyPgDown, 10),
+			want: func(maxOffset int) int { return maxOffset },
+		},
 		{
 			name: "page up clamps at top",
 			keys: append(repeat(tea.KeyPgDown, 10), repeat(tea.KeyPgUp, 10)...),

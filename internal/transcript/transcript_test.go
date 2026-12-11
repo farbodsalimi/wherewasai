@@ -20,7 +20,11 @@ func TestText(t *testing.T) {
 		want    string
 	}{
 		{name: "string content", content: `"plain"`, want: "plain"},
-		{name: "joins text blocks", content: `[{"type":"text","text":"a"},{"type":"image"},{"type":"text","text":"b"}]`, want: "a\n\nb"},
+		{
+			name:    "joins text blocks",
+			content: `[{"type":"text","text":"a"},{"type":"image"},{"type":"text","text":"b"}]`,
+			want:    "a\n\nb",
+		},
 		{name: "no text blocks", content: `[{"type":"tool_result","content":"x"}]`, want: ""},
 		{name: "unexpected type", content: `42`, want: ""},
 	}
