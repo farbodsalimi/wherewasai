@@ -5,44 +5,114 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestModelFiltersAndSelects(t *testing.T) {
-	model := newModel([]Item{
-		{ID: "new", Prompt: "add authentication"},
-		{ID: "old", Prompt: "fix parser"},
-	}, nil)
+func typed(text string) tea.KeyPressMsg {
+	return tea.KeyPressMsg(tea.Key{Text: text, Code: tea.KeyExtended})
+}
 
-	updated, _ := model.Update(typed("parser"))
-	model = updated.(Model)
-	if len(model.groups) != 1 || model.groups[0].id != "old" {
-		t.Fatalf("filtered groups = %+v", model.groups)
+func specialKey(code rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg(tea.Key{Code: code})
+}
+
+// press sends each message to model in turn and returns the last command.
+func press(t *testing.T, model Model, msgs ...tea.Msg) (Model, tea.Cmd) {
+	t.Helper()
+	var command tea.Cmd
+	for _, msg := range msgs {
+		var updated tea.Model
+		updated, command = model.Update(msg)
+		model = updated.(Model)
+	}
+	return model, command
+}
+
+func TestModelFilters(t *testing.T) {
+	items := []Item{
+		{ID: "a", Prompt: "fix parser"},
+		{ID: "b", Prompt: "add parser tests"},
+		{ID: "a", Prompt: "parser still broken"},
+		{ID: "c", Prompt: "add authentication"},
 	}
 
-	updated, command := model.Update(specialKey(tea.KeyEnter))
-	model = updated.(Model)
-	if command == nil {
-		t.Fatal("enter did not quit")
+	tests := []struct {
+		name     string
+		query    string
+		wantIDs  []string
+		wantHits []int
+	}{
+		{name: "groups prompts by session", query: "parser", wantIDs: []string{"a", "b"}, wantHits: []int{2, 1}},
+		{name: "single match", query: "auth", wantIDs: []string{"c"}, wantHits: []int{1}},
+		{name: "no match", query: "zzz"},
 	}
-	if model.selectedID != "old" {
-		t.Fatalf("selected ID = %q, want old", model.selectedID)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model, _ := press(t, newModel(items, nil), typed(tt.query))
+
+			var ids []string
+			var hits []int
+			for _, group := range model.groups {
+				ids = append(ids, group.id)
+				hits = append(hits, len(group.hits))
+			}
+			assert.Equal(t, tt.wantIDs, ids)
+			assert.Equal(t, tt.wantHits, hits)
+			assert.Equal(t, 3, model.sessionCount, "session count covers every session")
+		})
+	}
+}
+
+func TestModelSelects(t *testing.T) {
+	items := []Item{{ID: "new", Prompt: "add authentication"}, {ID: "old", Prompt: "fix parser"}}
+
+	tests := []struct {
+		name     string
+		keys     []tea.Msg
+		wantID   string
+		wantQuit bool
+	}{
+		{name: "enter selects first row", keys: []tea.Msg{specialKey(tea.KeyEnter)}, wantID: "new", wantQuit: true},
+		{name: "enter selects filtered row", keys: []tea.Msg{typed("parser"), specialKey(tea.KeyEnter)}, wantID: "old", wantQuit: true},
+		{name: "enter with no match selects nothing", keys: []tea.Msg{typed("zzz"), specialKey(tea.KeyEnter)}, wantQuit: true},
+		{name: "escape quits without selecting", keys: []tea.Msg{specialKey(tea.KeyEscape)}, wantQuit: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model, command := press(t, newModel(items, nil), tt.keys...)
+			assert.Equal(t, tt.wantID, model.selectedID)
+			if tt.wantQuit {
+				require.NotNil(t, command)
+				assert.IsType(t, tea.QuitMsg{}, command())
+			}
+		})
 	}
 }
 
 func TestModelNavigation(t *testing.T) {
-	model := newModel([]Item{{ID: "one"}, {ID: "two"}, {ID: "three"}}, nil)
-	model.height = 4
-
-	updated, _ := model.Update(specialKey(tea.KeyDown))
-	model = updated.(Model)
-	if model.cursor != 1 {
-		t.Fatalf("cursor = %d, want 1", model.cursor)
+	tests := []struct {
+		name       string
+		keys       []tea.Msg
+		wantCursor int
+	}{
+		{name: "down", keys: []tea.Msg{specialKey(tea.KeyDown)}, wantCursor: 1},
+		{name: "down then up", keys: []tea.Msg{specialKey(tea.KeyDown), specialKey(tea.KeyUp)}, wantCursor: 0},
+		{name: "up clamps at top", keys: []tea.Msg{specialKey(tea.KeyUp)}, wantCursor: 0},
+		{name: "page down clamps at bottom", keys: []tea.Msg{specialKey(tea.KeyDown), specialKey(tea.KeyPgDown)}, wantCursor: 2},
+		{name: "page up returns to top", keys: []tea.Msg{specialKey(tea.KeyPgDown), specialKey(tea.KeyPgUp)}, wantCursor: 0},
 	}
 
-	updated, _ = model.Update(specialKey(tea.KeyPgDown))
-	model = updated.(Model)
-	if model.cursor != 2 {
-		t.Fatalf("cursor = %d, want 2", model.cursor)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model := newModel([]Item{{ID: "one"}, {ID: "two"}, {ID: "three"}}, nil)
+			model.height = 4
+
+			model, _ = press(t, model, tt.keys...)
+			assert.Equal(t, tt.wantCursor, model.cursor)
+		})
 	}
 }
 
@@ -56,93 +126,83 @@ func TestModelCachesPreview(t *testing.T) {
 		return "preview for " + id, nil
 	})
 
-	command := model.Init()
-	updated, _ := model.Update(command())
-	model = updated.(Model)
-	if calls != 1 {
-		t.Fatalf("preview calls = %d, want 1", calls)
-	}
+	model, _ = press(t, model, model.Init()())
+	assert.Equal(t, 1, calls)
 
-	updated, command = model.Update(specialKey(tea.KeyDown))
-	model = updated.(Model)
-	if command != nil {
-		t.Fatal("cached preview triggered another command")
-	}
-	if model.previewText != "preview for same" {
-		t.Fatalf("preview text = %q", model.previewText)
-	}
+	model, command := press(t, model, specialKey(tea.KeyDown))
+	assert.Nil(t, command, "cached preview triggered another command")
+	assert.Equal(t, "preview for same", model.previewText)
 }
 
-func TestModelTogglesNarrowPreview(t *testing.T) {
-	model := newModel([]Item{{ID: "one"}}, nil)
-	model.width = narrowWidth - 1
+func TestModelTogglesFocus(t *testing.T) {
+	tests := []struct {
+		name            string
+		width           int
+		tabs            int
+		wantNarrow      bool
+		wantFocusedWide bool
+	}{
+		{name: "narrow tab shows preview", width: narrowWidth - 1, tabs: 1, wantNarrow: true},
+		{name: "narrow tab twice shows sessions", width: narrowWidth - 1, tabs: 2},
+		{name: "wide tab focuses preview", width: narrowWidth, tabs: 1, wantFocusedWide: true},
+		{name: "wide tab twice focuses sessions", width: narrowWidth, tabs: 2},
+	}
 
-	updated, _ := model.Update(specialKey(tea.KeyTab))
-	model = updated.(Model)
-	if !model.previewOnNarrow {
-		t.Fatal("tab did not show narrow preview")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model := newModel([]Item{{ID: "one"}}, nil)
+			model.width = tt.width
+
+			keys := make([]tea.Msg, tt.tabs)
+			for i := range keys {
+				keys[i] = specialKey(tea.KeyTab)
+			}
+			model, _ = press(t, model, keys...)
+			assert.Equal(t, tt.wantNarrow, model.previewOnNarrow)
+			assert.Equal(t, tt.wantFocusedWide, model.previewFocused)
+		})
 	}
 }
 
 func TestModelScrollsFocusedPreview(t *testing.T) {
-	model := newModel([]Item{{ID: "one"}}, nil)
-	model.previewID = "one"
-	model.previewText = strings.Repeat("line\n\n", 20)
-	model.previewFocused = true
-	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 12})
-	model = updated.(Model)
-	total, visible := model.viewport.TotalLineCount(), model.viewport.Height()
-	if total <= visible {
-		t.Fatalf("content lines = %d, viewport height = %d; want scrollable", total, visible)
+	newScrollable := func(t *testing.T) (Model, int) {
+		model := newModel([]Item{{ID: "one"}}, nil)
+		model.previewID = "one"
+		model.previewText = strings.Repeat("line\n\n", 20)
+		model.previewFocused = true
+		model, _ = press(t, model, tea.WindowSizeMsg{Width: 120, Height: 12})
+		total, visible := model.viewport.TotalLineCount(), model.viewport.Height()
+		require.Greater(t, total, visible, "preview should be scrollable")
+		return model, total - visible
+	}
+	repeat := func(code rune, n int) []tea.Msg {
+		keys := make([]tea.Msg, n)
+		for i := range keys {
+			keys[i] = specialKey(code)
+		}
+		return keys
 	}
 
-	updated, _ = model.Update(specialKey(tea.KeyDown))
-	model = updated.(Model)
-	if got := model.viewport.YOffset(); got != 1 {
-		t.Fatalf("preview offset = %d, want 1", got)
+	tests := []struct {
+		name string
+		keys []tea.Msg
+		// want returns the expected offset given the largest one.
+		want func(maxOffset int) int
+	}{
+		{name: "down scrolls one line", keys: repeat(tea.KeyDown, 1), want: func(int) int { return 1 }},
+		{name: "page down clamps at bottom", keys: repeat(tea.KeyPgDown, 10), want: func(maxOffset int) int { return maxOffset }},
+		{
+			name: "page up clamps at top",
+			keys: append(repeat(tea.KeyPgDown, 10), repeat(tea.KeyPgUp, 10)...),
+			want: func(int) int { return 0 },
+		},
 	}
 
-	for range 10 {
-		updated, _ = model.Update(specialKey(tea.KeyPgDown))
-		model = updated.(Model)
-	}
-	if got, want := model.viewport.YOffset(), total-visible; got != want {
-		t.Fatalf("preview offset = %d, want clamped value %d", got, want)
-	}
-
-	for range 10 {
-		updated, _ = model.Update(specialKey(tea.KeyPgUp))
-		model = updated.(Model)
-	}
-	if got := model.viewport.YOffset(); got != 0 {
-		t.Fatalf("preview offset = %d, want 0", got)
-	}
-}
-
-func typed(text string) tea.KeyPressMsg {
-	return tea.KeyPressMsg(tea.Key{Text: text, Code: tea.KeyExtended})
-}
-
-func specialKey(code rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg(tea.Key{Code: code})
-}
-
-func TestModelGroupsPromptsBySession(t *testing.T) {
-	model := newModel([]Item{
-		{ID: "a", Prompt: "fix parser"},
-		{ID: "b", Prompt: "add parser tests"},
-		{ID: "a", Prompt: "parser still broken"},
-	}, nil)
-
-	updated, _ := model.Update(typed("parser"))
-	model = updated.(Model)
-	if len(model.groups) != 2 {
-		t.Fatalf("groups = %d, want 2", len(model.groups))
-	}
-	if got := model.groups[0]; got.id != "a" || len(got.hits) != 2 {
-		t.Fatalf("first group = %+v, want session a with 2 hits", got)
-	}
-	if model.sessionCount != 2 {
-		t.Fatalf("session count = %d, want 2", model.sessionCount)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model, maxOffset := newScrollable(t)
+			model, _ = press(t, model, tt.keys...)
+			assert.Equal(t, tt.want(maxOffset), model.viewport.YOffset())
+		})
 	}
 }

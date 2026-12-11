@@ -37,6 +37,10 @@ A Go CLI that lists AI coding sessions for the current working directory and let
 - **Terminal UI**: the Bubble Tea model owns filtering, navigation, responsive layout, and asynchronous preview caching. Wide terminals show results and preview side by side; narrow terminals use Tab to switch panes.
 - The table view truncates prompts to 80 runes (`session.Summary`). The picker uses full prompt text.
 
+## Testing
+
+Tests use `github.com/stretchr/testify` (`require` for setup and fatal checks, `assert` for comparisons) and are table-driven: a `tests := []struct{ name string; ... }` slice run with `t.Run(tt.name, ...)`. Add new cases as rows rather than new test functions.
+
 ## Testing the picker
 
 Search ranking and picker state transitions are covered by unit tests in `internal/search` and `internal/tui`. To check rendering and terminal behavior, run the picker in a terminal pane and test typing, navigation, resizing, pane switching, cancellation, and selection.
