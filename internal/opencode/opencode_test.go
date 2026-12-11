@@ -4,17 +4,20 @@ import (
 	"bytes"
 	"database/sql"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestLoadSessions(t *testing.T) {
+// newDatabase creates an OpenCode database with sessions in /repo and /other.
+func newDatabase(t *testing.T) string {
+	t.Helper()
 	database := filepath.Join(t.TempDir(), "opencode.db")
 	db, err := sql.Open("sqlite", database)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
+	defer db.Close()
+
 	statements := []string{
 		`CREATE TABLE session (id text PRIMARY KEY, parent_id text, directory text NOT NULL,
 			time_updated integer NOT NULL, time_archived integer)`,
@@ -40,42 +43,95 @@ func TestLoadSessions(t *testing.T) {
 			('prt_5', 'msg_3', 'ses_new', '{"type":"text","text":"second"}')`,
 	}
 	for _, statement := range statements {
-		if _, err := db.Exec(statement); err != nil {
-			t.Fatal(err)
-		}
+		_, err := db.Exec(statement)
+		require.NoError(t, err)
 	}
-	db.Close()
+	return database
+}
 
-	sessions, err := LoadSessions(database, "/repo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ids []string
-	for _, session := range sessions {
-		ids = append(ids, session.ID)
-	}
-	if want := []string{"ses_new", "ses_old"}; !slices.Equal(ids, want) {
-		t.Fatalf("LoadSessions() IDs = %q, want %q", ids, want)
-	}
-	if want := []string{"first prompt", "second"}; !slices.Equal(sessions[0].Prompts, want) {
-		t.Fatalf("Prompts = %q, want %q", sessions[0].Prompts, want)
-	}
-	if sessions[1].Prompt != "(no prompt)" {
-		t.Fatalf("empty session Prompt = %q", sessions[1].Prompt)
+func TestLoadSessions(t *testing.T) {
+	type summary struct {
+		ID      string
+		Prompt  string
+		Prompts []string
 	}
 
-	var preview bytes.Buffer
-	if err := Preview(&preview, database, "ses_new"); err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name       string
+		currentDir string
+		want       []summary
+	}{
+		{
+			name:       "skips child and archived sessions",
+			currentDir: "/repo",
+			want: []summary{
+				{ID: "ses_new", Prompt: "first prompt", Prompts: []string{"first prompt", "second"}},
+				{ID: "ses_old", Prompt: "(no prompt)"},
+			},
+		},
+		{
+			name:       "matches only the current directory",
+			currentDir: "/other",
+			want:       []summary{{ID: "ses_elsewhere", Prompt: "(no prompt)"}},
+		},
+		{
+			name:       "no sessions",
+			currentDir: "/none",
+		},
 	}
-	if got := preview.String(); !strings.Contains(got, "## Assistant\n\nanswer") || strings.Contains(got, "thinking") {
-		t.Fatalf("Preview() = %q", got)
+
+	database := newDatabase(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sessions, err := LoadSessions(database, tt.currentDir)
+			require.NoError(t, err)
+
+			var got []summary
+			for _, s := range sessions {
+				got = append(got, summary{ID: s.ID, Prompt: s.Prompt, Prompts: s.Prompts})
+			}
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
 
 func TestLoadSessionsMissingDatabase(t *testing.T) {
 	sessions, err := LoadSessions(filepath.Join(t.TempDir(), "missing.db"), "/repo")
-	if err != nil || sessions != nil {
-		t.Fatalf("LoadSessions() = %v, %v; want nil, nil", sessions, err)
+	require.NoError(t, err)
+	assert.Nil(t, sessions)
+}
+
+func TestPreview(t *testing.T) {
+	tests := []struct {
+		name       string
+		id         string
+		contains   []string
+		notContain []string
+	}{
+		{
+			name:       "prints text and skips reasoning and synthetic parts",
+			id:         "ses_new",
+			contains:   []string{"## User\n\nfirst\n  prompt", "## Assistant\n\nanswer", "## User\n\nsecond"},
+			notContain: []string{"thinking", "system-reminder"},
+		},
+		{
+			name:       "session without messages",
+			id:         "ses_old",
+			notContain: []string{"##"},
+		},
+	}
+
+	database := newDatabase(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			require.NoError(t, Preview(&output, database, tt.id))
+			for _, want := range tt.contains {
+				assert.Contains(t, output.String(), want)
+			}
+			for _, unwanted := range tt.notContain {
+				assert.NotContains(t, output.String(), unwanted)
+			}
+		})
 	}
 }

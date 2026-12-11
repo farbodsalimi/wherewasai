@@ -1,8 +1,9 @@
 package search
 
 import (
-	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestFind(t *testing.T) {
@@ -41,6 +42,12 @@ func TestFind(t *testing.T) {
 			candidates: []string{"same", "same"},
 			want:       []int{0, 1},
 		},
+		{
+			name:       "no match",
+			query:      "zzz",
+			candidates: []string{"abc"},
+			want:       []int{},
+		},
 	}
 
 	for _, tt := range tests {
@@ -50,19 +57,28 @@ func TestFind(t *testing.T) {
 			for i, result := range results {
 				got[i] = result.Index
 			}
-			if !slices.Equal(got, tt.want) {
-				t.Fatalf("Find() indexes = %v, want %v", got, tt.want)
-			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
 
-func TestFindReturnsRuneIndexes(t *testing.T) {
-	results := Find("a", []string{"你a"})
-	if len(results) != 1 {
-		t.Fatalf("Find() returned %d results, want 1", len(results))
+func TestFindMatchedIndexes(t *testing.T) {
+	tests := []struct {
+		name      string
+		query     string
+		candidate string
+		want      []int
+	}{
+		{name: "ascii", query: "ac", candidate: "abc", want: []int{0, 2}},
+		{name: "indexes are runes, not bytes", query: "a", candidate: "你a", want: []int{1}},
 	}
-	if got, want := results[0].MatchedIndexes, []int{1}; !slices.Equal(got, want) {
-		t.Fatalf("Find() matched indexes = %v, want %v", got, want)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			results := Find(tt.query, []string{tt.candidate})
+			if assert.Len(t, results, 1) {
+				assert.Equal(t, tt.want, results[0].MatchedIndexes)
+			}
+		})
 	}
 }

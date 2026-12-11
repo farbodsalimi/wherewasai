@@ -38,3 +38,19 @@ func Summary(prompt string) string {
 	}
 	return prompt
 }
+
+// New builds a session from its prompts, collapsing their whitespace and
+// dropping empty ones.
+func New(provider, id string, modified time.Time, prompts []string) Session {
+	var kept []string
+	for _, prompt := range prompts {
+		if prompt = strings.Join(strings.Fields(prompt), " "); prompt != "" {
+			kept = append(kept, prompt)
+		}
+	}
+	first := ""
+	if len(kept) > 0 {
+		first = kept[0]
+	}
+	return Session{Provider: provider, ID: id, Modified: modified, Prompt: Summary(first), Prompts: kept}
+}

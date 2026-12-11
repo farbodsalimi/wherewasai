@@ -1,103 +1,182 @@
 package claude
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/farbodsalimi/wherewasai/internal/session"
 )
 
-func TestUserPrompts(t *testing.T) {
-	directory := t.TempDir()
-	path := filepath.Join(directory, "session.jsonl")
-	contents := "" +
-		`{"type":"user","isSidechain":true,"message":{"content":"ignored"}}` + "\n" +
-		`{"type":"assistant","message":{"content":"ignored"}}` + "\n" +
-		`{"type":"user","message":{"content":[{"type":"text","text":"first\nprompt"}]}}` + "\n" +
-		`{"type":"user","isMeta":true,"message":{"content":"ignored"}}` + "\n" +
-		`{"type":"user","message":{"content":[{"type":"tool_result","content":"ignored"}]}}` + "\n" +
-		`{"type":"user","message":{"content":"<command-message>x</command-message>\n<command-name>/review</command-name>\n<command-args>pr 12</command-args>"}}` + "\n" +
-		`not json` + "\n" +
-		`{"type":"user","message":{"content":"last"}}` + "\n" +
-		`{"type":"user","message":{"content":"torn`
-	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
+const sessionContents = "" +
+	`{"type":"user","cwd":"/work/project","isSidechain":true,"timestamp":"2026-01-01T12:00:00.000Z","message":{"content":"ignored"}}` + "\n" +
+	`{"type":"user","cwd":"/work/project","timestamp":"2026-01-01T10:01:00.000Z","message":{"content":[{"type":"image"},{"type":"text","text":"first\nprompt"},{"type":"text","text":"more"}]}}` + "\n" +
+	`{"type":"assistant","timestamp":"2026-01-01T10:02:00.000Z","message":{"content":[{"type":"text","text":"answer"},{"type":"tool_use"}]}}` + "\n" +
+	`{"type":"user","isMeta":true,"message":{"content":"ignored"}}` + "\n" +
+	`{"type":"user","timestamp":"2026-01-01T10:03:00.000Z","message":{"content":[{"type":"tool_result","content":"ignored"}]}}` + "\n" +
+	`{"type":"user","timestamp":"2026-01-01T10:04:00.000Z","message":{"content":"<system-reminder>x</system-reminder><command-message>x</command-message>\n<command-name>/review</command-name>\n<command-args>pr 12</command-args>"}}` + "\n" +
+	`{"type":"file-history-snapshot","timestamp":"2026-01-01T13:00:00.000Z"}` + "\n" +
+	`not json` + "\n" +
+	`{"type":"user","message":{"content":"torn`
 
-	prompts, _, err := readSession(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"first prompt", "/review pr 12", "last"}
-	if !slices.Equal(prompts, want) {
-		t.Fatalf("readSession() = %q, want %q", prompts, want)
+func writeFiles(t *testing.T, directory string, files map[string]string) {
+	t.Helper()
+	for name, contents := range files {
+		path := filepath.Join(directory, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
 	}
 }
 
-func TestLoadSessionsMatchesCwd(t *testing.T) {
-	directory := t.TempDir()
-	currentDir := t.TempDir()
-	if resolved, err := filepath.EvalSymlinks(currentDir); err == nil {
-		currentDir = resolved
-	}
-	sessions := map[string]string{
-		// my-app and my_app share a project key; only the cwd tells them apart.
-		"mine":   `{"type":"user","cwd":` + strconv.Quote(currentDir) + `,"message":{"content":"mine"}}`,
-		"other":  `{"type":"user","cwd":` + strconv.Quote(currentDir+"_other") + `,"message":{"content":"other"}}`,
-		"legacy": `{"type":"user","message":{"content":"legacy"}}`,
-	}
-	for id, line := range sessions {
-		if err := os.WriteFile(filepath.Join(directory, id+".jsonl"), []byte(line+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+func userLine(cwd, timestamp, prompt string) string {
+	return `{"type":"user","cwd":"` + cwd + `","timestamp":"` + timestamp + `","message":{"content":"` + prompt + `"}}` + "\n"
+}
+
+func TestLoadSessions(t *testing.T) {
+	at := func(hour, minute int) time.Time { return time.Date(2026, 1, 1, hour, minute, 0, 0, time.UTC) }
+
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  []session.Session
+	}{
+		{
+			name:  "parses prompts and last activity",
+			files: map[string]string{"abc.jsonl": sessionContents},
+			want: []session.Session{
+				session.New("claude", "abc", at(10, 4), []string{"first prompt more", "/review pr 12"}),
+			},
+		},
+		{
+			// /work-project and /work/project share a project key.
+			name: "skips sessions started in another directory",
+			files: map[string]string{
+				"mine.jsonl":  userLine("/work/project", "2026-01-01T10:00:00Z", "mine"),
+				"other.jsonl": userLine("/work-project", "2026-01-01T11:00:00Z", "other"),
+			},
+			want: []session.Session{session.New("claude", "mine", at(10, 0), []string{"mine"})},
+		},
+		{
+			name:  "keeps sessions that record no cwd",
+			files: map[string]string{"legacy.jsonl": userLine("", "2026-01-01T09:00:00Z", "legacy")},
+			want:  []session.Session{session.New("claude", "legacy", at(9, 0), []string{"legacy"})},
+		},
+		{
+			name: "sorts newest first and ignores other files",
+			files: map[string]string{
+				"old.jsonl": userLine("/work/project", "2026-01-01T08:00:00Z", "old"),
+				"new.jsonl": userLine("/work/project", "2026-01-01T09:00:00Z", "new"),
+				"notes.txt": "ignored",
+			},
+			want: []session.Session{
+				session.New("claude", "new", at(9, 0), []string{"new"}),
+				session.New("claude", "old", at(8, 0), []string{"old"}),
+			},
+		},
+		{
+			name: "missing directory has no sessions",
+		},
 	}
 
-	found, err := LoadSessions(directory, currentDir)
-	if err != nil {
-		t.Fatal(err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := filepath.Join(t.TempDir(), "project")
+			writeFiles(t, directory, tt.files)
+
+			got, err := LoadSessions(directory, "/work/project")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
 	}
-	var ids []string
-	for _, s := range found {
-		ids = append(ids, s.ID)
+}
+
+func TestPreview(t *testing.T) {
+	tests := []struct {
+		name     string
+		contents string
+		want     string
+	}{
+		{
+			name:     "prints main-thread turns without harness markup",
+			contents: sessionContents,
+			want:     "## User\n\nfirst\nprompt\n\nmore\n\n## Assistant\n\nanswer\n\n## User\n\n/review \n pr 12\n\n",
+		},
+		{
+			name:     "skips turns with no text",
+			contents: `{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}` + "\n",
+			want:     "",
+		},
 	}
-	slices.Sort(ids)
-	want := []string{"legacy", "mine"}
-	if !slices.Equal(ids, want) {
-		t.Fatalf("LoadSessions() IDs = %q, want %q", ids, want)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			writeFiles(t, directory, map[string]string{"abc.jsonl": tt.contents})
+
+			var output bytes.Buffer
+			require.NoError(t, Preview(&output, directory, "abc"))
+			assert.Equal(t, tt.want, output.String())
+		})
 	}
+}
+
+func TestPreviewMissingSession(t *testing.T) {
+	assert.Error(t, Preview(&bytes.Buffer{}, t.TempDir(), "missing"))
 }
 
 func TestLocate(t *testing.T) {
-	claudeHome := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", claudeHome)
+	longDir := "/" + strings.Repeat("a", 250)
+	prefix := "-" + strings.Repeat("a", 199)
 
-	got, err := Locate("/Users/me/src/github.com/my_project")
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name       string
+		currentDir string
+		files      map[string]string
+		want       string
+	}{
+		{
+			name:       "replaces non-alphanumeric characters",
+			currentDir: "/Users/me/src/github.com/my_project",
+			want:       "-Users-me-src-github-com-my-project",
+		},
+		{
+			name:       "matches a hashed long key by prefix",
+			currentDir: longDir,
+			files:      map[string]string{prefix + "-abc123/.keep": ""},
+			want:       prefix + "-abc123",
+		},
+		{
+			name:       "picks the hashed directory holding this directory's sessions",
+			currentDir: longDir,
+			files: map[string]string{
+				prefix + "-111/x.jsonl": userLine("/"+strings.Repeat("a", 260), "", "x"),
+				prefix + "-222/y.jsonl": userLine(longDir, "", "y"),
+			},
+			want: prefix + "-222",
+		},
+		{
+			name:       "falls back to the full key without a hashed directory",
+			currentDir: longDir,
+			want:       "-" + strings.Repeat("a", 250),
+		},
 	}
-	want := filepath.Join(claudeHome, "projects", "-Users-me-src-github-com-my-project")
-	if got != want {
-		t.Fatalf("Locate() = %q, want %q", got, want)
-	}
-}
 
-func TestLocateLongPath(t *testing.T) {
-	claudeHome := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", claudeHome)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			claudeHome := t.TempDir()
+			t.Setenv("CLAUDE_CONFIG_DIR", claudeHome)
+			projects := filepath.Join(claudeHome, "projects")
+			writeFiles(t, projects, tt.files)
 
-	currentDir := "/" + strings.Repeat("a", 250)
-	hashed := filepath.Join(claudeHome, "projects", "-"+strings.Repeat("a", 199)+"-abc123")
-	if err := os.MkdirAll(hashed, 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := Locate(currentDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != hashed {
-		t.Fatalf("Locate() = %q, want %q", got, hashed)
+			got, err := Locate(tt.currentDir)
+			require.NoError(t, err)
+			assert.Equal(t, filepath.Join(projects, tt.want), got)
+		})
 	}
 }

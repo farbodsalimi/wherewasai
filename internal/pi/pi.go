@@ -2,7 +2,6 @@
 package pi
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/farbodsalimi/wherewasai/internal/session"
+	"github.com/farbodsalimi/wherewasai/internal/transcript"
 )
 
 type logEntry struct {
@@ -26,11 +26,6 @@ type logEntry struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
-}
-
-type contentBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
 }
 
 // Locate returns the pi sessions directory for currentDir. A session
@@ -64,7 +59,7 @@ func Locate(currentDir string) (string, error) {
 // LoadSessions returns the sessions in directory that were started in
 // currentDir, which must already have its symlinks resolved.
 func LoadSessions(directory, currentDir string) ([]session.Session, error) {
-	paths, err := sessionFiles(directory)
+	paths, err := transcript.Files(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -72,23 +67,16 @@ func LoadSessions(directory, currentDir string) ([]session.Session, error) {
 	var sessions []session.Session
 	for _, path := range paths {
 		found, err := readSession(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // removed since the directory was read
+		}
 		if err != nil {
 			return nil, err
 		}
-		if found == nil || !sameDir(found.cwd, currentDir) {
+		if found == nil || !transcript.SameDir(found.cwd, currentDir) {
 			continue
 		}
-		first := ""
-		if len(found.prompts) > 0 {
-			first = found.prompts[0]
-		}
-		sessions = append(sessions, session.Session{
-			Provider: "pi",
-			ID:       found.id,
-			Modified: found.modified,
-			Prompt:   session.Summary(first),
-			Prompts:  found.prompts,
-		})
+		sessions = append(sessions, session.New("pi", found.id, found.modified, found.prompts))
 	}
 
 	session.SortNewest(sessions)
@@ -101,20 +89,19 @@ func Preview(output io.Writer, directory, id string) error {
 	if err != nil {
 		return err
 	}
-	return eachEntry(path, func(entry logEntry) {
-		if entry.Type != "message" || (entry.Message.Role != "user" && entry.Message.Role != "assistant") {
+	return transcript.Each(path, func(entry logEntry) {
+		if !isConversation(entry) {
 			return
 		}
-		if text := strings.TrimSpace(parseContent(entry.Message.Content)); text != "" {
-			role := "User"
-			if entry.Message.Role == "assistant" {
-				role = "Assistant"
-			}
-			fmt.Fprintf(output, "## %s\n\n%s\n\n", role, text)
+		role := "User"
+		if entry.Message.Role == "assistant" {
+			role = "Assistant"
 		}
+		transcript.WriteTurn(output, role, transcript.Text(entry.Message.Content))
 	})
 }
 
+// Resume replaces the current process with pi resuming session id.
 func Resume(id string) error {
 	command, err := exec.LookPath("pi")
 	if err != nil {
@@ -130,17 +117,17 @@ type sessionFile struct {
 	prompts  []string
 }
 
-// readSession parses a session file, or returns nil if it has no header.
+// readSession parses a session file, or returns nil if it has no header. It
+// was last modified at its newest message, or its start if it has none.
 func readSession(path string) (*sessionFile, error) {
 	var found *sessionFile
-	err := eachEntry(path, func(entry logEntry) {
+	err := transcript.Each(path, func(entry logEntry) {
 		if found == nil {
-			if entry.Type != "session" {
-				return
-			}
-			found = &sessionFile{id: entry.ID, cwd: entry.Cwd}
-			if headerTime, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil {
-				found.modified = headerTime
+			if entry.Type == "session" {
+				found = &sessionFile{id: entry.ID, cwd: entry.Cwd}
+				if started, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil {
+					found.modified = started
+				}
 			}
 			return
 		}
@@ -150,11 +137,8 @@ func readSession(path string) (*sessionFile, error) {
 		if activity, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil && activity.After(found.modified) {
 			found.modified = activity
 		}
-		if entry.Message.Role != "user" {
-			return
-		}
-		if prompt := strings.Join(strings.Fields(parseContent(entry.Message.Content)), " "); prompt != "" {
-			found.prompts = append(found.prompts, prompt)
+		if entry.Message.Role == "user" {
+			found.prompts = append(found.prompts, transcript.Text(entry.Message.Content))
 		}
 	})
 	if err != nil || found == nil {
@@ -170,50 +154,14 @@ func readSession(path string) (*sessionFile, error) {
 	return found, nil
 }
 
-// eachEntry calls visit for every parseable line of a session file. pi
-// appends to sessions while it runs, so a torn last line is skipped.
-func eachEntry(path string, visit func(logEntry)) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", path, err)
-	}
-	defer file.Close()
-
-	reader := bufio.NewReader(file)
-	for {
-		line, err := reader.ReadBytes('\n')
-		var entry logEntry
-		if len(line) > 0 && json.Unmarshal(line, &entry) == nil {
-			visit(entry)
-		}
-		if errors.Is(err, io.EOF) {
-			return nil
-		} else if err != nil {
-			return fmt.Errorf("read %s: %w", path, err)
-		}
-	}
-}
-
-func sessionFiles(directory string) ([]string, error) {
-	entries, err := os.ReadDir(directory)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read sessions directory: %w", err)
-	}
-	var paths []string
-	for _, entry := range entries {
-		if !entry.IsDir() && filepath.Ext(entry.Name()) == ".jsonl" {
-			paths = append(paths, filepath.Join(directory, entry.Name()))
-		}
-	}
-	return paths, nil
+// isConversation reports whether entry is a user or assistant message.
+func isConversation(entry logEntry) bool {
+	return entry.Type == "message" && (entry.Message.Role == "user" || entry.Message.Role == "assistant")
 }
 
 // findSession returns the file for id. Files are named <timestamp>_<id>.jsonl.
 func findSession(directory, id string) (string, error) {
-	paths, err := sessionFiles(directory)
+	paths, err := transcript.Files(directory)
 	if err != nil {
 		return "", err
 	}
@@ -225,16 +173,7 @@ func findSession(directory, id string) (string, error) {
 	return "", fmt.Errorf("session %s not found", id)
 }
 
-func sameDir(sessionDir, currentDir string) bool {
-	if sessionDir == "" {
-		return false
-	}
-	if resolved, err := filepath.EvalSymlinks(sessionDir); err == nil {
-		sessionDir = resolved
-	}
-	return filepath.Clean(sessionDir) == filepath.Clean(currentDir)
-}
-
+// settingsSessionDir returns the sessionDir from pi's settings file, if set.
 func settingsSessionDir(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -255,6 +194,7 @@ func settingsSessionDir(path string) (string, error) {
 	return expandHome(settings.SessionDir), nil
 }
 
+// expandHome replaces a leading ~ with the user's home directory.
 func expandHome(path string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -267,23 +207,4 @@ func expandHome(path string) string {
 		return filepath.Join(home, rest)
 	}
 	return path
-}
-
-func parseContent(content json.RawMessage) string {
-	var text string
-	if json.Unmarshal(content, &text) == nil {
-		return text
-	}
-
-	var blocks []contentBlock
-	if json.Unmarshal(content, &blocks) != nil {
-		return ""
-	}
-	var parts []string
-	for _, block := range blocks {
-		if block.Type == "text" {
-			parts = append(parts, block.Text)
-		}
-	}
-	return strings.Join(parts, " ")
 }

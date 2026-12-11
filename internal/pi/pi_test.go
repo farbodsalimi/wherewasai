@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/farbodsalimi/wherewasai/internal/session"
 )
 
 const sessionContents = "" +
@@ -19,74 +22,159 @@ const sessionContents = "" +
 	`{"type":"message","timestamp":"2026-01-01T10:04:00.000Z","message":{"role":"user","content":[{"type":"image"},{"type":"text","text":"second"},{"type":"text","text":"part"}]}}` + "\n" +
 	`{"type":"message","message":{"role":"user","content":"torn`
 
-func writeSession(t *testing.T, directory, name, contents string) {
+func writeFiles(t *testing.T, directory string, files map[string]string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(directory, name), []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
+	for name, contents := range files {
+		path := filepath.Join(directory, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
 	}
 }
 
-func TestLoadSessions(t *testing.T) {
-	directory := t.TempDir()
-	writeSession(t, directory, "2026-01-01T10-00-00-000Z_abc.jsonl", sessionContents)
-	writeSession(t, directory, "2026-01-01T09-00-00-000Z_other.jsonl",
-		`{"type":"session","id":"other","timestamp":"2026-01-01T09:00:00.000Z","cwd":"/elsewhere"}`+"\n")
-	writeSession(t, directory, "notes.txt", "ignored")
+func header(id, cwd, timestamp string) string {
+	return `{"type":"session","id":"` + id + `","timestamp":"` + timestamp + `","cwd":"` + cwd + `"}` + "\n"
+}
 
-	sessions, err := LoadSessions(directory, "/work/project")
-	if err != nil {
-		t.Fatal(err)
+func TestLoadSessions(t *testing.T) {
+	at := func(hour, minute int) time.Time { return time.Date(2026, 1, 1, hour, minute, 0, 0, time.UTC) }
+
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  []session.Session
+	}{
+		{
+			name:  "parses prompts and last activity",
+			files: map[string]string{"2026-01-01T10-00-00-000Z_abc.jsonl": sessionContents},
+			want: []session.Session{
+				session.New("pi", "abc", at(10, 4), []string{"first prompt", "second part"}),
+			},
+		},
+		{
+			name: "skips sessions started in another directory",
+			files: map[string]string{
+				"a_mine.jsonl":  header("mine", "/work/project", "2026-01-01T10:00:00Z"),
+				"b_other.jsonl": header("other", "/elsewhere", "2026-01-01T11:00:00Z"),
+			},
+			want: []session.Session{session.New("pi", "mine", at(10, 0), nil)},
+		},
+		{
+			name: "skips files without a header and ignores other files",
+			files: map[string]string{
+				"x_headless.jsonl": `{"type":"message","message":{"role":"user","content":"x"}}` + "\n",
+				"notes.txt":        "ignored",
+			},
+		},
+		{
+			name: "missing directory has no sessions",
+		},
 	}
-	if len(sessions) != 1 {
-		t.Fatalf("LoadSessions() returned %d sessions, want 1", len(sessions))
-	}
-	got := sessions[0]
-	if got.ID != "abc" || got.Provider != "pi" || got.Prompt != "first prompt" {
-		t.Fatalf("LoadSessions() = %+v", got)
-	}
-	if want := []string{"first prompt", "second part"}; !slices.Equal(got.Prompts, want) {
-		t.Fatalf("Prompts = %q, want %q", got.Prompts, want)
-	}
-	if want := time.Date(2026, 1, 1, 10, 4, 0, 0, time.UTC); !got.Modified.Equal(want) {
-		t.Fatalf("Modified = %v, want %v", got.Modified, want)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := filepath.Join(t.TempDir(), "sessions")
+			writeFiles(t, directory, tt.files)
+
+			got, err := LoadSessions(directory, "/work/project")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
 
 func TestPreview(t *testing.T) {
-	directory := t.TempDir()
-	writeSession(t, directory, "2026-01-01T10-00-00-000Z_abc.jsonl", sessionContents)
-
-	var output bytes.Buffer
-	if err := Preview(&output, directory, "abc"); err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name    string
+		id      string
+		want    string
+		wantErr bool
+	}{
+		{
+			name: "prints user and assistant turns",
+			id:   "abc",
+			want: "## User\n\nfirst\nprompt\n\n## Assistant\n\nanswer\n\n## User\n\nsecond\n\npart\n\n",
+		},
+		{
+			name:    "missing session",
+			id:      "missing",
+			wantErr: true,
+		},
 	}
-	want := "## User\n\nfirst\nprompt\n\n## Assistant\n\nanswer\n\n## User\n\nsecond part\n\n"
-	if output.String() != want {
-		t.Fatalf("Preview() = %q, want %q", output.String(), want)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			writeFiles(t, directory, map[string]string{"2026-01-01T10-00-00-000Z_abc.jsonl": sessionContents})
+
+			var output bytes.Buffer
+			err := Preview(&output, directory, tt.id)
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, output.String())
+		})
 	}
 }
 
 func TestLocate(t *testing.T) {
-	agentDir := t.TempDir()
-	t.Setenv("PI_CODING_AGENT_DIR", agentDir)
-	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
-
-	got, err := Locate("/Users/me/my:project")
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name       string
+		sessionEnv string
+		settings   string
+		currentDir string
+		// want is relative to the agent directory, or absolute.
+		want    string
+		wantErr bool
+	}{
+		{
+			name:       "per-project directory",
+			currentDir: "/Users/me/my:project",
+			want:       "sessions/--Users-me-my-project--",
+		},
+		{
+			name:       "sessionDir setting",
+			settings:   `{"sessionDir":"/custom/sessions"}`,
+			currentDir: "/work",
+			want:       "/custom/sessions",
+		},
+		{
+			name:       "environment overrides setting and expands home",
+			sessionEnv: "~/env-sessions",
+			settings:   `{"sessionDir":"/custom/sessions"}`,
+			currentDir: "/work",
+			want:       "/home/env-sessions",
+		},
+		{
+			name:       "invalid settings",
+			settings:   `{`,
+			currentDir: "/work",
+			wantErr:    true,
+		},
 	}
-	if want := filepath.Join(agentDir, "sessions", "--Users-me-my-project--"); got != want {
-		t.Fatalf("Locate() = %q, want %q", got, want)
-	}
 
-	writeSession(t, agentDir, "settings.json", `{"sessionDir":"/custom/sessions"}`)
-	if got, err := Locate("/work"); err != nil || got != "/custom/sessions" {
-		t.Fatalf("Locate() with settings = %q, %v", got, err)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agentDir := t.TempDir()
+			t.Setenv("HOME", "/home")
+			t.Setenv("PI_CODING_AGENT_DIR", agentDir)
+			t.Setenv("PI_CODING_AGENT_SESSION_DIR", tt.sessionEnv)
+			if tt.settings != "" {
+				writeFiles(t, agentDir, map[string]string{"settings.json": tt.settings})
+			}
 
-	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "~/env-sessions")
-	got, err = Locate("/work")
-	if err != nil || !strings.HasSuffix(got, "/env-sessions") || strings.HasPrefix(got, "~") {
-		t.Fatalf("Locate() with env = %q, %v", got, err)
+			got, err := Locate(tt.currentDir)
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			want := tt.want
+			if !filepath.IsAbs(want) {
+				want = filepath.Join(agentDir, want)
+			}
+			assert.Equal(t, want, got)
+		})
 	}
 }
