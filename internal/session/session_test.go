@@ -59,13 +59,31 @@ func TestNew(t *testing.T) {
 func TestSortNewest(t *testing.T) {
 	older := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	newer := older.Add(time.Hour)
-	sessions := []Session{{ID: "b", Modified: older}, {ID: "c", Modified: newer}, {ID: "a", Modified: older}}
 
-	SortNewest(sessions)
-
-	var ids []string
-	for _, s := range sessions {
-		ids = append(ids, s.ID)
+	tests := []struct {
+		name     string
+		sessions []Session
+		want     []string
+	}{
+		{
+			name:     "newest first, ties by ID",
+			sessions: []Session{{ID: "b", Modified: older}, {ID: "c", Modified: newer}, {ID: "a", Modified: older}},
+			want:     []string{"c", "a", "b"},
+		},
+		{
+			name: "no sessions",
+		},
 	}
-	assert.Equal(t, []string{"c", "a", "b"}, ids)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			SortNewest(tt.sessions)
+
+			var ids []string
+			for _, s := range tt.sessions {
+				ids = append(ids, s.ID)
+			}
+			assert.Equal(t, tt.want, ids)
+		})
+	}
 }

@@ -36,30 +36,35 @@ func TestEach(t *testing.T) {
 	tests := []struct {
 		name     string
 		contents string
+		missing  bool
 		want     []int
+		wantErr  error
 	}{
 		{name: "every line", contents: "{\"n\":1}\n{\"n\":2}\n", want: []int{1, 2}},
 		{name: "skips malformed lines", contents: "{\"n\":1}\nbad\n{\"n\":2}\n", want: []int{1, 2}},
 		{name: "skips a torn last line", contents: "{\"n\":1}\n{\"n\":", want: []int{1}},
 		{name: "reads a last line without newline", contents: "{\"n\":1}", want: []int{1}},
 		{name: "empty file", contents: ""},
+		{name: "missing file", missing: true, wantErr: os.ErrNotExist},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "s.jsonl")
-			require.NoError(t, os.WriteFile(path, []byte(tt.contents), 0o600))
+			if !tt.missing {
+				require.NoError(t, os.WriteFile(path, []byte(tt.contents), 0o600))
+			}
 
 			var got []int
-			require.NoError(t, Each(path, func(entry struct{ N int }) { got = append(got, entry.N) }))
+			err := Each(path, func(entry struct{ N int }) { got = append(got, entry.N) })
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}
-}
-
-func TestEachMissingFile(t *testing.T) {
-	err := Each(filepath.Join(t.TempDir(), "missing.jsonl"), func(struct{}) {})
-	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestFiles(t *testing.T) {
@@ -133,27 +138,41 @@ func TestWriteTurn(t *testing.T) {
 }
 
 func TestReadAll(t *testing.T) {
-	paths := make([]string, 50)
-	for i := range paths {
-		paths[i] = fmt.Sprint(i)
-	}
 	failed := errors.New("failed")
 
-	results := ReadAll(paths, func(path string) (string, error) {
-		if path == "7" {
-			return "", failed
-		}
-		return "read " + path, nil
-	})
-
-	require.Len(t, results, len(paths))
-	for i, result := range results {
-		if i == 7 {
-			assert.ErrorIs(t, result.Err, failed)
-			continue
-		}
-		assert.NoError(t, result.Err)
-		assert.Equal(t, "read "+paths[i], result.Value, "results keep path order")
+	tests := []struct {
+		name   string
+		count  int
+		failAt int
+	}{
+		{name: "keeps path order and per-path errors", count: 50, failAt: 7},
+		{name: "no paths", count: 0, failAt: -1},
 	}
-	assert.Empty(t, ReadAll(nil, func(string) (string, error) { return "", nil }))
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var paths []string
+			for i := range tt.count {
+				paths = append(paths, fmt.Sprint(i))
+			}
+			failPath := fmt.Sprint(tt.failAt)
+
+			results := ReadAll(paths, func(path string) (string, error) {
+				if path == failPath {
+					return "", failed
+				}
+				return "read " + path, nil
+			})
+
+			require.Len(t, results, len(paths))
+			for i, result := range results {
+				if i == tt.failAt {
+					assert.ErrorIs(t, result.Err, failed)
+					continue
+				}
+				assert.NoError(t, result.Err)
+				assert.Equal(t, "read "+paths[i], result.Value, "results keep path order")
+			}
+		})
+	}
 }

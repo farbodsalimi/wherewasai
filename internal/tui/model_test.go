@@ -118,21 +118,38 @@ func TestModelNavigation(t *testing.T) {
 }
 
 func TestModelCachesPreview(t *testing.T) {
-	calls := 0
-	model := newModel([]Item{
-		{ID: "same", Prompt: "first prompt"},
-		{ID: "same", Prompt: "second prompt"},
-	}, func(id string) (string, error) {
-		calls++
-		return "preview for " + id, nil
-	})
+	tests := []struct {
+		name        string
+		secondID    string
+		wantCommand bool
+	}{
+		{name: "same session reuses the cached preview", secondID: "first"},
+		{name: "other session loads its preview", secondID: "second", wantCommand: true},
+	}
 
-	model, _ = press(t, model, model.loadSelectedPreview()())
-	assert.Equal(t, 1, calls)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			model := newModel([]Item{
+				{ID: "first", Prompt: "first prompt"},
+				{ID: tt.secondID, Prompt: "second prompt"},
+			}, func(id string) (string, error) {
+				calls++
+				return "preview for " + id, nil
+			})
 
-	model, command := press(t, model, specialKey(tea.KeyDown))
-	assert.Nil(t, command, "cached preview triggered another command")
-	assert.Equal(t, "preview for same", model.previewText)
+			model, _ = press(t, model, model.loadSelectedPreview()())
+			assert.Equal(t, 1, calls)
+
+			model, command := press(t, model, specialKey(tea.KeyDown))
+			if !tt.wantCommand {
+				assert.Nil(t, command, "cached preview triggered another command")
+				assert.Equal(t, "preview for first", model.previewText)
+				return
+			}
+			assert.NotNil(t, command, "uncached preview did not trigger a load")
+		})
+	}
 }
 
 func TestModelTogglesFocus(t *testing.T) {
@@ -209,13 +226,30 @@ func TestModelScrollsFocusedPreview(t *testing.T) {
 }
 
 func TestModelFollowsTerminalBackground(t *testing.T) {
-	model := newModel(nil, nil)
-	dark := model.renderMarkdown("abc", "# Title", 40)
+	tests := []struct {
+		name      string
+		color     color.Color
+		wantLight bool
+	}{
+		{name: "light background uses the light style", color: color.White, wantLight: true},
+		{name: "dark background keeps the dark style", color: color.Black},
+	}
 
-	updated, _ := model.Update(tea.BackgroundColorMsg{Color: color.White})
-	model = updated.(Model)
-	light := model.renderMarkdown("abc", "# Title", 40)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model := newModel(nil, nil)
+			dark := model.renderMarkdown("abc", "# Title", 40)
 
-	assert.True(t, model.lightBackground)
-	assert.NotEqual(t, dark, light, "a light background should re-render with the light style")
+			updated, _ := model.Update(tea.BackgroundColorMsg{Color: tt.color})
+			model = updated.(Model)
+			got := model.renderMarkdown("abc", "# Title", 40)
+
+			assert.Equal(t, tt.wantLight, model.lightBackground)
+			if tt.wantLight {
+				assert.NotEqual(t, dark, got, "a light background should re-render with the light style")
+				return
+			}
+			assert.Equal(t, dark, got)
+		})
+	}
 }
