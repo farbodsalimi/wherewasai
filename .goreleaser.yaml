@@ -24,9 +24,11 @@ checksum:
   name_template: checksums.txt
 
 changelog:
-  sort: asc
+  # Commit order (newest first), without hashes.
+  format: "{{ .Message }}"
   filters:
     exclude:
+      - "^Initial commit$"
       - "^docs(\\(.+\\))?:"
       - "^test(\\(.+\\))?:"
       - "^chore(\\(.+\\))?:"

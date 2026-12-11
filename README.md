@@ -6,7 +6,7 @@ Pick up an old AI coding session where you left off.
 
 ## Features
 
-- Lists sessions for the current project, newest first
+- Lists sessions for the current project from every supported provider, newest first
 - Searches across every user prompt in every session
 - Previews the full conversation while you browse
 - Resumes the selected session in its AI coding assistant
@@ -15,14 +15,34 @@ Pick up an old AI coding session where you left off.
 
 ## Provider Support
 
-The interface is provider-agnostic, but the current session adapter supports [Claude Code](https://docs.anthropic.com/en/docs/claude-code). Support for additional AI coding assistants can be added through their session storage and resume commands.
+Sessions from every installed provider are merged into one list. Each picker row shows its provider's icon and name.
+
+| Provider | Sessions read from | Resumed with |
+| --- | --- | --- |
+| ✻ [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `~/.claude/projects/<project>/*.jsonl` (respects `CLAUDE_CONFIG_DIR`) | `claude --resume <id>` |
+| ▣ [OpenCode](https://opencode.ai) | `~/.local/share/opencode/opencode.db`, read-only (respects `XDG_DATA_HOME`) | `opencode --session <id>` |
+| π [pi](https://github.com/earendil-works/pi) | `~/.pi/agent/sessions/<project>/*.jsonl` (respects `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, and `sessionDir` in pi's `settings.json`) | `pi --session <id>` |
+
+A provider that isn't installed simply contributes no sessions. If one fails to load, `wherewasai` prints a warning and shows the rest.
 
 ## Requirements
 
-- A supported AI coding assistant: Claude Code (`claude`), OpenCode (`opencode`), or pi (`pi`)
-- Go 1.27 or later to build from source
+- At least one supported AI coding assistant: Claude Code (`claude`), OpenCode (`opencode`), or pi (`pi`)
+- Go 1.27 or later to install with `go install` or build from source
 
 ## Install
+
+Install a release by its tag from the [releases page](https://github.com/farbodsalimi/wherewasai/releases):
+
+```sh
+go install github.com/farbodsalimi/wherewasai@v0.1.0
+```
+
+Use `@latest` for the newest release. This needs Go 1.27 or later. Make sure Go's install directory (`$(go env GOPATH)/bin` by default) is on your `PATH`.
+
+Prebuilt binaries for macOS and Linux are on the same page.
+
+To build from a clone instead:
 
 ```sh
 git clone https://github.com/farbodsalimi/wherewasai.git
@@ -30,17 +50,9 @@ cd wherewasai
 make install
 ```
 
-Or without cloning:
-
-```sh
-go install github.com/farbodsalimi/wherewasai@latest
-```
-
-Make sure the install directory is on your `PATH`.
-
 ## Usage
 
-Run `wherewasai` from a project directory to list its sessions:
+Run `wherewasai` from a project directory to list its sessions with their provider, ID, last-updated time, and first prompt:
 
 ```sh
 wherewasai
@@ -52,26 +64,33 @@ Open the interactive session picker:
 wherewasai --find
 ```
 
-The shorter `-f` flag works too. Type to search your previous prompts, use the arrow keys to browse matches, and press Enter to resume a session. Press Tab to focus the conversation preview and scroll it with the arrow or page keys. On narrow terminals, Tab switches between the results and preview panes.
+The shorter `-f` flag works too. Type in the search box to filter by your previous prompts; every space-separated word must match. Results are grouped by session, and the preview lists each matching prompt above the conversation.
+
+| Key | Action |
+| --- | --- |
+| Type | Search prompts (←/→, Home/End, Ctrl+W, and other usual editing keys work) |
+| ↑/↓ or Ctrl+P/Ctrl+N | Move through results, or scroll the preview when it has focus |
+| PgUp/PgDn | Page through results or the preview |
+| Tab | Focus the preview; on narrow terminals, switch between panes |
+| Ctrl+U | Clear the search |
+| Enter | Resume the selected session |
+| Esc or Ctrl+C | Quit |
 
 ## How It Works
 
-`wherewasai` resolves the current directory, finds the corresponding session data for the configured AI coding assistant, and extracts the useful conversation text. The current Claude Code adapter reads JSONL files under `~/.claude/projects`.
+`wherewasai` resolves the current directory (following symlinks), asks each provider for the sessions started there, and keeps only the prompts you typed, dropping tool results, subagent messages, and harness metadata.
 
-The interactive picker uses Bubble Tea and Lip Gloss for its terminal UI and `sahilm/fuzzy` for ranked prompt matching. Conversation previews are loaded directly from the provider's session data. Selecting a result replaces `wherewasai` with:
-
-```sh
-claude --resume <session-id>
-```
-
-Provider-specific behavior: the Claude Code adapter resumes sessions with `claude --resume <session-id>` and respects `CLAUDE_CONFIG_DIR` when locating session data.
+The picker uses Bubble Tea, Bubbles, and Lip Gloss for its terminal UI and `sahilm/fuzzy` for ranked prompt matching. Previews are loaded from the provider's session data and rendered as Markdown. Selecting a result replaces `wherewasai` with the provider's resume command from the table above.
 
 ## Development
 
 ```sh
+make build   # ./wherewasai
 make test
-make lint
+make lint    # go vet + gofmt check
 ```
+
+GitHub Actions runs `make lint` and `make test` on every push to `main` and every pull request.
 
 ## License
 
