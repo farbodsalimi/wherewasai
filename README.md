@@ -4,6 +4,8 @@ Pick up an old AI coding session where you left off.
 
 `wherewasai` lists the AI coding sessions associated with your current directory. Its interactive picker searches every prompt you wrote, previews the conversation, and resumes the selected session.
 
+![wherewasai picker searching prompts, with matching sessions on the left and a Markdown preview of the conversation on the right](docs/img.png)
+
 ## Features
 
 - Lists sessions for the current project from every supported provider, newest first
@@ -96,4 +98,4 @@ GitHub Actions runs `make lint` and `make test` on every push to `main` and ever
 
 ## License
 
-No license has been specified yet.
+[MIT](LICENSE)
