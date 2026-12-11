@@ -5,6 +5,7 @@ import (
 
 	"charm.land/bubbles/v2/viewport"
 	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
 )
 
@@ -58,8 +59,12 @@ func (m *Model) renderMarkdown(id, text string, width int) string {
 
 	text = normalizePreview(text)
 	rendered := lipgloss.Wrap(text, max(1, width), "")
+	style := styles.DarkStyle
+	if m.lightBackground {
+		style = styles.LightStyle
+	}
 	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStandardStyle("dark"),
+		glamour.WithStandardStyle(style),
 		glamour.WithWordWrap(max(1, width-4)),
 	)
 	if err == nil {

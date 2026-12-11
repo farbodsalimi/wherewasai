@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
@@ -126,7 +127,7 @@ func TestModelCachesPreview(t *testing.T) {
 		return "preview for " + id, nil
 	})
 
-	model, _ = press(t, model, model.Init()())
+	model, _ = press(t, model, model.loadSelectedPreview()())
 	assert.Equal(t, 1, calls)
 
 	model, command := press(t, model, specialKey(tea.KeyDown))
@@ -205,4 +206,16 @@ func TestModelScrollsFocusedPreview(t *testing.T) {
 			assert.Equal(t, tt.want(maxOffset), model.viewport.YOffset())
 		})
 	}
+}
+
+func TestModelFollowsTerminalBackground(t *testing.T) {
+	model := newModel(nil, nil)
+	dark := model.renderMarkdown("abc", "# Title", 40)
+
+	updated, _ := model.Update(tea.BackgroundColorMsg{Color: color.White})
+	model = updated.(Model)
+	light := model.renderMarkdown("abc", "# Title", 40)
+
+	assert.True(t, model.lightBackground)
+	assert.NotEqual(t, dark, light, "a light background should re-render with the light style")
 }

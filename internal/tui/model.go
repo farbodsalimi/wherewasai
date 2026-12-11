@@ -40,6 +40,7 @@ type Model struct {
 	previewContent  string
 	previewShownID  string
 	rendered        map[renderKey]string
+	lightBackground bool
 	viewport        viewport.Model
 	keys            keyMap
 	help            help.Model
@@ -67,7 +68,7 @@ func newModel(items []Item, preview PreviewFunc) Model {
 }
 
 func (m Model) Init() tea.Cmd {
-	return m.loadSelectedPreview()
+	return tea.Batch(m.loadSelectedPreview(), tea.RequestBackgroundColor)
 }
 
 func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
@@ -79,6 +80,14 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.ensureVisible()
 		m.syncPreview()
 		m.updateKeyHelp()
+		return m, nil
+
+	case tea.BackgroundColorMsg:
+		if light := !msg.IsDark(); light != m.lightBackground {
+			m.lightBackground = light
+			m.rendered = make(map[renderKey]string)
+			m.syncPreview()
+		}
 		return m, nil
 
 	case tea.MouseWheelMsg:
