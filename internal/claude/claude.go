@@ -91,8 +91,9 @@ func LoadSessions(directory, currentDir string) ([]session.Session, error) {
 	}
 
 	var sessions []session.Session
-	for _, path := range paths {
-		found, err := readSession(path)
+	results := transcript.ReadAll(paths, readSession)
+	for i, path := range paths {
+		found, err := results[i].Value, results[i].Err
 		if errors.Is(err, os.ErrNotExist) {
 			continue // removed since the directory was read
 		}

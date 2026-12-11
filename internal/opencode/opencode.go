@@ -77,16 +77,12 @@ func LoadSessions(database, directory string) ([]session.Session, error) {
 		return nil, fmt.Errorf("read opencode sessions: %w", err)
 	}
 
+	prompts, err := userPrompts(db, directory)
+	if err != nil {
+		return nil, err
+	}
 	for i := range sessions {
-		prompts, err := userPrompts(db, sessions[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		sessions[i].Prompts = prompts
-		if len(prompts) > 0 {
-			sessions[i].Prompt = prompts[0]
-		}
-		sessions[i].Prompt = session.Summary(sessions[i].Prompt)
+		sessions[i] = session.New("opencode", sessions[i].ID, sessions[i].Modified, prompts[sessions[i].ID])
 	}
 	session.SortNewest(sessions)
 	return sessions, nil
@@ -100,7 +96,7 @@ func Preview(output io.Writer, database, id string) error {
 	}
 	defer db.Close()
 
-	return eachMessage(db, id, func(role, text string) {
+	return eachMessage(db, "p.session_id = ?", id, func(_, role, text string) {
 		heading := "User"
 		if role == "assistant" {
 			heading = "Assistant"
@@ -132,49 +128,54 @@ func open(database string) (*sql.DB, error) {
 	return db, nil
 }
 
-// userPrompts returns every prompt the user typed in a session, with
-// whitespace collapsed.
-func userPrompts(db *sql.DB, id string) ([]string, error) {
-	var prompts []string
-	err := eachMessage(db, id, func(role, text string) {
-		if role == "user" {
-			prompts = append(prompts, strings.Join(strings.Fields(text), " "))
-		}
-	})
+// userPrompts returns every prompt the user typed in each top-level,
+// unarchived session started in directory, keyed by session ID. One query
+// covers every session, so startup does not run a query per session.
+func userPrompts(db *sql.DB, directory string) (map[string][]string, error) {
+	prompts := make(map[string][]string)
+	err := eachMessage(db, `p.session_id IN (
+		SELECT id FROM session
+		WHERE directory = ? AND parent_id IS NULL AND time_archived IS NULL)`, directory,
+		func(sessionID, role, text string) {
+			if role == "user" {
+				prompts[sessionID] = append(prompts[sessionID], text)
+			}
+		})
 	return prompts, err
 }
 
-// eachMessage calls visit with the role and text of every user and assistant
-// message in a session, in order. Harness-injected and tool parts are skipped.
-func eachMessage(db *sql.DB, id string, visit func(role, text string)) error {
+// eachMessage calls visit with the session, role and text of every user and
+// assistant message whose parts match where, in order within each session.
+// Harness-injected and tool parts are skipped.
+func eachMessage(db *sql.DB, where string, arg any, visit func(sessionID, role, text string)) error {
 	rows, err := db.Query(`
-		SELECT m.id, json_extract(m.data, '$.role'), p.data
+		SELECT p.session_id, m.id, json_extract(m.data, '$.role'), p.data
 		FROM part p JOIN message m ON m.id = p.message_id
-		WHERE p.session_id = ?
-		ORDER BY m.time_created, m.id, p.id`, id)
+		WHERE `+where+`
+		ORDER BY p.session_id, m.time_created, m.id, p.id`, arg)
 	if err != nil {
-		return fmt.Errorf("query opencode session %s: %w", id, err)
+		return fmt.Errorf("query opencode messages: %w", err)
 	}
 	defer rows.Close()
 
-	var messageID, role string
+	var sessionID, messageID, role string
 	var texts []string
 	flush := func() {
 		if text := strings.TrimSpace(strings.Join(texts, "\n\n")); text != "" {
-			visit(role, text)
+			visit(sessionID, role, text)
 		}
 		texts = nil
 	}
 	for rows.Next() {
-		var nextID string
+		var nextSessionID, nextID string
 		var nextRole sql.NullString
 		var data []byte
-		if err := rows.Scan(&nextID, &nextRole, &data); err != nil {
-			return fmt.Errorf("read opencode session %s: %w", id, err)
+		if err := rows.Scan(&nextSessionID, &nextID, &nextRole, &data); err != nil {
+			return fmt.Errorf("read opencode messages: %w", err)
 		}
 		if nextID != messageID {
 			flush()
-			messageID, role = nextID, nextRole.String
+			sessionID, messageID, role = nextSessionID, nextID, nextRole.String
 		}
 		var p part
 		if json.Unmarshal(data, &p) != nil || p.Type != "text" || p.Synthetic || p.Ignored {
@@ -185,7 +186,7 @@ func eachMessage(db *sql.DB, id string, visit func(role, text string)) error {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read opencode session %s: %w", id, err)
+		return fmt.Errorf("read opencode messages: %w", err)
 	}
 	flush()
 	return nil

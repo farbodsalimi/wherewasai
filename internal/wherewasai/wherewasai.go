@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/farbodsalimi/wherewasai/internal/claude"
 	"github.com/farbodsalimi/wherewasai/internal/opencode"
@@ -97,16 +98,24 @@ func load() (string, []session.Session, map[string]provider, error) {
 	if err != nil {
 		return "", nil, nil, err
 	}
+	// Providers read separate stores, so load them concurrently.
+	found := make([][]session.Session, len(providers))
+	errs := make([]error, len(providers))
+	var wg sync.WaitGroup
+	for i, provider := range providers {
+		wg.Go(func() { found[i], errs[i] = provider.load(currentDir) })
+	}
+	wg.Wait()
+
 	byName := make(map[string]provider, len(providers))
 	var sessions []session.Session
-	for _, provider := range providers {
+	for i, provider := range providers {
 		byName[provider.name] = provider
-		found, err := provider.load(currentDir)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "wherewasai: skipping %s sessions: %v\n", provider.name, err)
+		if errs[i] != nil {
+			fmt.Fprintf(os.Stderr, "wherewasai: skipping %s sessions: %v\n", provider.name, errs[i])
 			continue
 		}
-		sessions = append(sessions, found...)
+		sessions = append(sessions, found[i]...)
 	}
 	session.SortNewest(sessions)
 	return currentDir, sessions, byName, nil

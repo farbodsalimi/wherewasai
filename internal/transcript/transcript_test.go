@@ -3,6 +3,8 @@ package transcript
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -128,4 +130,30 @@ func TestWriteTurn(t *testing.T) {
 			assert.Equal(t, tt.want, output.String())
 		})
 	}
+}
+
+func TestReadAll(t *testing.T) {
+	paths := make([]string, 50)
+	for i := range paths {
+		paths[i] = fmt.Sprint(i)
+	}
+	failed := errors.New("failed")
+
+	results := ReadAll(paths, func(path string) (string, error) {
+		if path == "7" {
+			return "", failed
+		}
+		return "read " + path, nil
+	})
+
+	require.Len(t, results, len(paths))
+	for i, result := range results {
+		if i == 7 {
+			assert.ErrorIs(t, result.Err, failed)
+			continue
+		}
+		assert.NoError(t, result.Err)
+		assert.Equal(t, "read "+paths[i], result.Value, "results keep path order")
+	}
+	assert.Empty(t, ReadAll(nil, func(string) (string, error) { return "", nil }))
 }
