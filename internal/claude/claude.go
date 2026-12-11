@@ -26,7 +26,9 @@ var (
 	// when naming a project's sessions directory.
 	nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
 	// noiseTags wrap text the harness injects into user messages.
-	noiseTags = regexp.MustCompile(`(?s)<(system-reminder|ide_opened_file|ide_selection|local-command-stdout|local-command-stderr|local-command-caveat|command-message|task-notification)>.*?</(system-reminder|ide_opened_file|ide_selection|local-command-stdout|local-command-stderr|local-command-caveat|command-message|task-notification)>`)
+	noiseTags = regexp.MustCompile(
+		`(?s)<(system-reminder|ide_opened_file|ide_selection|local-command-stdout|local-command-stderr|local-command-caveat|command-message|task-notification)>.*?</(system-reminder|ide_opened_file|ide_selection|local-command-stdout|local-command-stderr|local-command-caveat|command-message|task-notification)>`,
+	)
 	// commandTags wrap a slash command and its arguments; keep their contents.
 	commandTags = regexp.MustCompile(`</?(command-name|command-args)>`)
 )
@@ -156,7 +158,8 @@ func readSession(path string) (*sessionFile, error) {
 		if !isConversation(entry) {
 			return
 		}
-		if activity, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil && activity.After(found.modified) {
+		if activity, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil &&
+			activity.After(found.modified) {
 			found.modified = activity
 		}
 		if entry.Type == "user" {

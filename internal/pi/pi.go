@@ -137,7 +137,8 @@ func readSession(path string) (*sessionFile, error) {
 		if entry.Type != "message" {
 			return
 		}
-		if activity, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil && activity.After(found.modified) {
+		if activity, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil &&
+			activity.After(found.modified) {
 			found.modified = activity
 		}
 		if entry.Message.Role == "user" {

@@ -74,7 +74,11 @@ func TestLocate(t *testing.T) {
 		files []string
 		want  string
 	}{
-		{name: "picks the newest schema version", files: []string{"state_5.sqlite", "state_12.sqlite", "state_x.sqlite", "logs_2.sqlite"}, want: "state_12.sqlite"},
+		{
+			name:  "picks the newest schema version",
+			files: []string{"state_5.sqlite", "state_12.sqlite", "state_x.sqlite", "logs_2.sqlite"},
+			want:  "state_12.sqlite",
+		},
 		{name: "no database", files: []string{"logs_2.sqlite"}},
 	}
 
