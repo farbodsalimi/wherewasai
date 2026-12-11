@@ -41,9 +41,25 @@ func Locate(currentDir string) (string, error) {
 		claudeHome = filepath.Join(home, ".claude")
 	}
 
-	projectKey := strings.ReplaceAll(currentDir, string(filepath.Separator), "-")
-	return filepath.Join(claudeHome, "projects", projectKey), nil
+	projects := filepath.Join(claudeHome, "projects")
+	projectKey := nonAlphanumeric.ReplaceAllString(currentDir, "-")
+	if len(projectKey) <= maxProjectKey {
+		return filepath.Join(projects, projectKey), nil
+	}
+	// Claude Code truncates long keys and appends a hash suffix.
+	matches, err := filepath.Glob(filepath.Join(projects, projectKey[:maxProjectKey]+"-*"))
+	if err != nil || len(matches) == 0 {
+		return filepath.Join(projects, projectKey), nil
+	}
+	return matches[0], nil
 }
+
+// maxProjectKey is the longest project key Claude Code uses unhashed.
+const maxProjectKey = 200
+
+// nonAlphanumeric matches the characters Claude Code replaces with "-" when
+// naming a project's sessions directory.
+var nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
 func LoadSessions(directory string) ([]session.Session, error) {
 	entries, err := os.ReadDir(directory)
