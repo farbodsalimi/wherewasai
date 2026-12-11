@@ -1,7 +1,7 @@
+// Package claude reads and resumes Claude Code sessions.
 package claude
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,23 +12,34 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/farbodsalimi/wherewasai/internal/session"
+	"github.com/farbodsalimi/wherewasai/internal/transcript"
+)
+
+// maxProjectKey is the longest project key Claude Code uses unhashed.
+const maxProjectKey = 200
+
+var (
+	// nonAlphanumeric matches the characters Claude Code replaces with "-"
+	// when naming a project's sessions directory.
+	nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
+	// noiseTags wrap text the harness injects into user messages.
+	noiseTags = regexp.MustCompile(`(?s)<(system-reminder|ide_opened_file|ide_selection|local-command-stdout|local-command-stderr|local-command-caveat|command-message|task-notification)>.*?</(system-reminder|ide_opened_file|ide_selection|local-command-stdout|local-command-stderr|local-command-caveat|command-message|task-notification)>`)
+	// commandTags wrap a slash command and its arguments; keep their contents.
+	commandTags = regexp.MustCompile(`</?(command-name|command-args)>`)
 )
 
 type logEntry struct {
 	Type        string `json:"type"`
+	Timestamp   string `json:"timestamp"`
+	Cwd         string `json:"cwd"`
 	IsSidechain bool   `json:"isSidechain"`
 	IsMeta      bool   `json:"isMeta"`
-	Cwd         string `json:"cwd"`
 	Message     struct {
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
-}
-
-type contentBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
 }
 
 // Locate returns the Claude sessions directory for currentDir, which must
@@ -48,63 +59,53 @@ func Locate(currentDir string) (string, error) {
 	if len(projectKey) <= maxProjectKey {
 		return filepath.Join(projects, projectKey), nil
 	}
-	// Claude Code truncates long keys and appends a hash suffix.
+
+	// Claude Code truncates long keys and appends a hash suffix, so several
+	// directories can share a prefix. Pick the one holding this directory's
+	// sessions.
 	matches, err := filepath.Glob(filepath.Join(projects, projectKey[:maxProjectKey]+"-*"))
-	if err != nil || len(matches) == 0 {
-		return filepath.Join(projects, projectKey), nil
+	if err != nil {
+		return "", fmt.Errorf("find sessions directory: %w", err)
 	}
-	return matches[0], nil
+	if len(matches) == 1 {
+		return matches[0], nil
+	}
+	for _, match := range matches {
+		sessions, err := LoadSessions(match, currentDir)
+		if err != nil {
+			return "", err
+		}
+		if len(sessions) > 0 {
+			return match, nil
+		}
+	}
+	return filepath.Join(projects, projectKey), nil
 }
 
-// maxProjectKey is the longest project key Claude Code uses unhashed.
-const maxProjectKey = 200
-
-// nonAlphanumeric matches the characters Claude Code replaces with "-" when
-// naming a project's sessions directory.
-var nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
-
 // LoadSessions returns the sessions in directory that were started in
-// currentDir, which must already have its symlinks resolved. Different
-// directories can share a Claude project key, so each session's recorded cwd
-// is checked; sessions that record no cwd are kept.
+// currentDir, which must already have its symlinks resolved.
 func LoadSessions(directory, currentDir string) ([]session.Session, error) {
-	entries, err := os.ReadDir(directory)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	paths, err := transcript.Files(directory)
 	if err != nil {
-		return nil, fmt.Errorf("read sessions directory: %w", err)
+		return nil, err
 	}
 
 	var sessions []session.Session
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".jsonl" {
-			continue
+	for _, path := range paths {
+		found, err := readSession(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // removed since the directory was read
 		}
-
-		path := filepath.Join(directory, entry.Name())
-		info, err := entry.Info()
-		if err != nil {
-			return nil, fmt.Errorf("inspect %s: %w", path, err)
-		}
-		prompts, cwd, err := readSession(path)
 		if err != nil {
 			return nil, err
 		}
-		if cwd != "" && !sameDir(cwd, currentDir) {
+		// Different directories can map to the same project key, so check the
+		// recorded cwd when there is one.
+		if found.cwd != "" && !transcript.SameDir(found.cwd, currentDir) {
 			continue
 		}
-		first := ""
-		if len(prompts) > 0 {
-			first = prompts[0]
-		}
-		sessions = append(sessions, session.Session{
-			Provider: "claude",
-			ID:       strings.TrimSuffix(entry.Name(), ".jsonl"),
-			Modified: info.ModTime(),
-			Prompt:   session.Summary(first),
-			Prompts:  prompts,
-		})
+		id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
+		sessions = append(sessions, session.New("claude", id, found.modified, found.prompts))
 	}
 
 	session.SortNewest(sessions)
@@ -114,20 +115,19 @@ func LoadSessions(directory, currentDir string) ([]session.Session, error) {
 // Preview prints the conversation text of a session as markdown.
 func Preview(output io.Writer, directory, id string) error {
 	path := filepath.Join(directory, filepath.Base(id)+".jsonl")
-	return eachEntry(path, func(entry logEntry) {
-		if (entry.Type != "user" && entry.Type != "assistant") || entry.IsSidechain || entry.IsMeta {
+	return transcript.Each(path, func(entry logEntry) {
+		if !isConversation(entry) {
 			return
 		}
-		if text := strings.TrimSpace(cleanPrompt(parseContent(entry.Message.Content))); text != "" {
-			role := "User"
-			if entry.Type == "assistant" {
-				role = "Assistant"
-			}
-			fmt.Fprintf(output, "## %s\n\n%s\n\n", role, text)
+		role := "User"
+		if entry.Type == "assistant" {
+			role = "Assistant"
 		}
+		transcript.WriteTurn(output, role, cleanPrompt(transcript.Text(entry.Message.Content)))
 	})
 }
 
+// Resume replaces the current process with claude resuming session id.
 func Resume(id string) error {
 	command, err := exec.LookPath("claude")
 	if err != nil {
@@ -136,87 +136,51 @@ func Resume(id string) error {
 	return syscall.Exec(command, []string{"claude", "--resume", id}, os.Environ())
 }
 
-// readSession returns every prompt the user typed in a session, cleaned of
-// harness markup, with whitespace collapsed, and the directory the session
-// started in.
-func readSession(path string) ([]string, string, error) {
-	var prompts []string
-	var cwd string
-	err := eachEntry(path, func(entry logEntry) {
-		if cwd == "" {
-			cwd = entry.Cwd
+type sessionFile struct {
+	cwd      string
+	modified time.Time
+	prompts  []string
+}
+
+// readSession parses a session file. Its cwd is the first one recorded, and it
+// was last modified at its newest conversation entry.
+func readSession(path string) (*sessionFile, error) {
+	found := &sessionFile{}
+	err := transcript.Each(path, func(entry logEntry) {
+		if found.cwd == "" {
+			found.cwd = entry.Cwd
 		}
-		if entry.Type != "user" || entry.IsSidechain || entry.IsMeta {
+		if !isConversation(entry) {
 			return
 		}
-		prompt := strings.Join(strings.Fields(cleanPrompt(parseContent(entry.Message.Content))), " ")
-		if prompt != "" {
-			prompts = append(prompts, prompt)
+		if activity, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil && activity.After(found.modified) {
+			found.modified = activity
+		}
+		if entry.Type == "user" {
+			found.prompts = append(found.prompts, cleanPrompt(transcript.Text(entry.Message.Content)))
 		}
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	return prompts, cwd, nil
-}
-
-func sameDir(sessionDir, currentDir string) bool {
-	if resolved, err := filepath.EvalSymlinks(sessionDir); err == nil {
-		sessionDir = resolved
-	}
-	return filepath.Clean(sessionDir) == filepath.Clean(currentDir)
-}
-
-// eachEntry calls visit for every parseable line of a session file. Claude
-// appends to sessions while it runs, so a torn or malformed line is skipped.
-func eachEntry(path string, visit func(logEntry)) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", path, err)
-	}
-	defer file.Close()
-
-	reader := bufio.NewReader(file)
-	for {
-		line, err := reader.ReadBytes('\n')
-		var entry logEntry
-		if len(line) > 0 && json.Unmarshal(line, &entry) == nil {
-			visit(entry)
+	if found.modified.IsZero() {
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, fmt.Errorf("inspect %s: %w", path, err)
 		}
-		if errors.Is(err, io.EOF) {
-			return nil
-		} else if err != nil {
-			return fmt.Errorf("read %s: %w", path, err)
-		}
+		found.modified = info.ModTime()
 	}
+	return found, nil
 }
 
-var (
-	// noiseTags wrap text the harness injects into user messages.
-	noiseTags = regexp.MustCompile(`(?s)<(system-reminder|ide_opened_file|ide_selection|local-command-stdout|local-command-stderr|local-command-caveat|command-message|task-notification)>.*?</(system-reminder|ide_opened_file|ide_selection|local-command-stdout|local-command-stderr|local-command-caveat|command-message|task-notification)>`)
-	// commandTags wrap a slash command and its arguments; keep their contents.
-	commandTags = regexp.MustCompile(`</?(command-name|command-args)>`)
-)
+// isConversation reports whether entry is a main-thread user or assistant
+// message, excluding subagents (sidechains) and skill expansions (meta).
+func isConversation(entry logEntry) bool {
+	return (entry.Type == "user" || entry.Type == "assistant") && !entry.IsSidechain && !entry.IsMeta
+}
 
+// cleanPrompt strips harness markup from a user message.
 func cleanPrompt(prompt string) string {
 	prompt = noiseTags.ReplaceAllString(prompt, " ")
 	return commandTags.ReplaceAllString(prompt, " ")
-}
-
-func parseContent(content json.RawMessage) string {
-	var text string
-	if json.Unmarshal(content, &text) == nil {
-		return text
-	}
-
-	var blocks []contentBlock
-	if json.Unmarshal(content, &blocks) != nil {
-		return ""
-	}
-	for _, block := range blocks {
-		if block.Type == "text" {
-			return block.Text
-		}
-	}
-	return ""
 }

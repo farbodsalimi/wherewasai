@@ -60,7 +60,7 @@ func TestPreview(t *testing.T) {
 	if err := Preview(&output, directory, "abc"); err != nil {
 		t.Fatal(err)
 	}
-	want := "## User\n\nfirst\nprompt\n\n## Assistant\n\nanswer\n\n## User\n\nsecond part\n\n"
+	want := "## User\n\nfirst\nprompt\n\n## Assistant\n\nanswer\n\n## User\n\nsecond\n\npart\n\n"
 	if output.String() != want {
 		t.Fatalf("Preview() = %q, want %q", output.String(), want)
 	}
