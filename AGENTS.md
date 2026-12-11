@@ -7,7 +7,7 @@ This file provides guidance to AI coding assistants working in this repository.
 ```sh
 make build      # ./wherewasai
 make install    # go install into $GOBIN (default $GOPATH/bin)
-make test       # go test ./...
+make test       # go test -race ./...
 make lint       # go vet + gofmt check
 make fmt        # gofmt -w
 make clean
