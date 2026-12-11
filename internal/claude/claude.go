@@ -97,7 +97,9 @@ func LoadSessions(directory, currentDir string) ([]session.Session, error) {
 			continue // removed since the directory was read
 		}
 		if err != nil {
-			return nil, err
+			// One unreadable file should not hide every other session.
+			fmt.Fprintf(os.Stderr, "wherewasai: skipping %v\n", err)
+			continue
 		}
 		// Different directories can map to the same project key, so check the
 		// recorded cwd when there is one.

@@ -180,3 +180,21 @@ func TestLocate(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadSessionsSkipsUnreadableFiles(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "project")
+	writeFiles(t, directory, map[string]string{
+		"good.jsonl":       userLine("/work/project", "2026-01-01T09:00:00Z", "good"),
+		"unreadable.jsonl": userLine("/work/project", "2026-01-01T10:00:00Z", "unreadable"),
+	})
+	require.NoError(t, os.Chmod(filepath.Join(directory, "unreadable.jsonl"), 0))
+	if _, err := os.ReadFile(filepath.Join(directory, "unreadable.jsonl")); err == nil {
+		t.Skip("file permissions are not enforced for this user")
+	}
+
+	got, err := LoadSessions(directory, "/work/project")
+	require.NoError(t, err)
+	assert.Equal(t, []session.Session{
+		session.New("claude", "good", time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC), []string{"good"}),
+	}, got)
+}
