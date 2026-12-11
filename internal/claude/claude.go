@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,22 +89,10 @@ func LoadSessions(directory string) ([]session.Session, error) {
 
 // Preview prints the conversation text of a session as markdown.
 func Preview(output io.Writer, directory, id string) error {
-	file, err := os.Open(filepath.Join(directory, filepath.Base(id)+".jsonl"))
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	decoder := json.NewDecoder(file)
-	for {
-		var entry logEntry
-		if err := decoder.Decode(&entry); errors.Is(err, io.EOF) {
-			return nil
-		} else if err != nil {
-			return fmt.Errorf("parse %s: %w", id, err)
-		}
+	path := filepath.Join(directory, filepath.Base(id)+".jsonl")
+	return eachEntry(path, func(entry logEntry) {
 		if (entry.Type != "user" && entry.Type != "assistant") || entry.IsSidechain || entry.IsMeta {
-			continue
+			return
 		}
 		if text := strings.TrimSpace(cleanPrompt(parseContent(entry.Message.Content))); text != "" {
 			role := "User"
@@ -112,7 +101,7 @@ func Preview(output io.Writer, directory, id string) error {
 			}
 			fmt.Fprintf(output, "## %s\n\n%s\n\n", role, text)
 		}
-	}
+	})
 }
 
 func Resume(id string) error {
@@ -126,27 +115,42 @@ func Resume(id string) error {
 // userPrompts returns every prompt the user typed in a session, cleaned of
 // harness markup, with whitespace collapsed.
 func userPrompts(path string) ([]string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	defer file.Close()
-
 	var prompts []string
-	decoder := json.NewDecoder(file)
-	for {
-		var entry logEntry
-		if err := decoder.Decode(&entry); errors.Is(err, io.EOF) {
-			return prompts, nil
-		} else if err != nil {
-			return nil, fmt.Errorf("parse %s: %w", path, err)
-		}
+	err := eachEntry(path, func(entry logEntry) {
 		if entry.Type != "user" || entry.IsSidechain || entry.IsMeta {
-			continue
+			return
 		}
 		prompt := strings.Join(strings.Fields(cleanPrompt(parseContent(entry.Message.Content))), " ")
 		if prompt != "" {
 			prompts = append(prompts, prompt)
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return prompts, nil
+}
+
+// eachEntry calls visit for every parseable line of a session file. Claude
+// appends to sessions while it runs, so a torn or malformed line is skipped.
+func eachEntry(path string, visit func(logEntry)) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", path, err)
+	}
+	defer file.Close()
+
+	reader := bufio.NewReader(file)
+	for {
+		line, err := reader.ReadBytes('\n')
+		var entry logEntry
+		if len(line) > 0 && json.Unmarshal(line, &entry) == nil {
+			visit(entry)
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("read %s: %w", path, err)
 		}
 	}
 }
