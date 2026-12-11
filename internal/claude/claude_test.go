@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -28,5 +29,38 @@ func TestUserPrompts(t *testing.T) {
 	want := []string{"first prompt", "/review pr 12"}
 	if !slices.Equal(prompts, want) {
 		t.Fatalf("userPrompts() = %q, want %q", prompts, want)
+	}
+}
+
+func TestLocate(t *testing.T) {
+	claudeHome := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeHome)
+
+	got, err := Locate("/Users/me/src/github.com/my_project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(claudeHome, "projects", "-Users-me-src-github-com-my-project")
+	if got != want {
+		t.Fatalf("Locate() = %q, want %q", got, want)
+	}
+}
+
+func TestLocateLongPath(t *testing.T) {
+	claudeHome := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeHome)
+
+	currentDir := "/" + strings.Repeat("a", 250)
+	hashed := filepath.Join(claudeHome, "projects", "-"+strings.Repeat("a", 199)+"-abc123")
+	if err := os.MkdirAll(hashed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Locate(currentDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != hashed {
+		t.Fatalf("Locate() = %q, want %q", got, hashed)
 	}
 }
