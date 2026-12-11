@@ -8,7 +8,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 )
 
 // Files returns the .jsonl files in directory. A missing directory has none.
@@ -95,4 +97,33 @@ func WriteTurn(output io.Writer, role, text string) {
 	if text = strings.TrimSpace(text); text != "" {
 		fmt.Fprintf(output, "## %s\n\n%s\n\n", role, text)
 	}
+}
+
+// Result is the outcome of reading one session file.
+type Result[T any] struct {
+	Value T
+	Err   error
+}
+
+// ReadAll calls read for every path concurrently and returns the results in
+// path order. Sessions can be large, so parsing them one at a time makes
+// startup slow in projects with many sessions.
+func ReadAll[T any](paths []string, read func(path string) (T, error)) []Result[T] {
+	results := make([]Result[T], len(paths))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(paths)) {
+		wg.Go(func() {
+			for i := range next {
+				value, err := read(paths[i])
+				results[i] = Result[T]{Value: value, Err: err}
+			}
+		})
+	}
+	for i := range paths {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	return results
 }
