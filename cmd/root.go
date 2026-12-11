@@ -7,7 +7,7 @@ import (
 )
 
 func NewRootCommand() *cobra.Command {
-	var find bool
+	var list bool
 
 	rootCmd := &cobra.Command{
 		Use:   "wherewasai",
@@ -28,10 +28,12 @@ Supported providers:
   claude    Claude Code sessions in $CLAUDE_CONFIG_DIR/projects (default ~/.claude)
   opencode  OpenCode sessions in $XDG_DATA_HOME/opencode/opencode.db
             (default ~/.local/share)
+  pi        pi sessions in $PI_CODING_AGENT_DIR/sessions (default ~/.pi/agent)
 
-Without flags it prints a table of sessions. With --find it opens a fuzzy
-picker over every prompt you typed; selecting a session replaces wherewasai
-with the provider's CLI (claude --resume <id> or opencode --session <id>).
+Without flags it opens a fuzzy picker over every prompt you typed; selecting
+a session replaces wherewasai with the provider's CLI (claude --resume <id>,
+opencode --session <id>, or pi --session <id>). With --list it prints a table
+of sessions instead.
 
 Picker keys:
   type            filter; every space-separated term must match
@@ -41,23 +43,23 @@ Picker keys:
   ctrl+u          clear the query
   enter           resume the selected session
   esc, ctrl+c     quit without resuming`,
-		Example: `  # List sessions for the current directory
+		Example: `  # Search your prompts and resume a session
   wherewasai
 
-  # Search your prompts and resume a session
-  wherewasai --find`,
+  # List sessions for the current directory
+  wherewasai --list`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if find {
-				return wherewasai.Find(cmd.OutOrStdout())
+			if list {
+				return wherewasai.List(cmd.OutOrStdout())
 			}
-			return wherewasai.List(cmd.OutOrStdout())
+			return wherewasai.Find(cmd.OutOrStdout())
 		},
 	}
 
-	rootCmd.Flags().BoolVarP(&find, "find", "f", false, "fuzzy-find a session and resume it")
+	rootCmd.Flags().BoolVarP(&list, "list", "l", false, "print the sessions instead of opening the picker")
 
 	return rootCmd
 }

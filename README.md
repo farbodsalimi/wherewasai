@@ -52,19 +52,13 @@ make install
 
 ## Usage
 
-Run `wherewasai` from a project directory to list its sessions with their provider, ID, last-updated time, and first prompt:
+Run `wherewasai` from a project directory to open the interactive session picker:
 
 ```sh
 wherewasai
 ```
 
-Open the interactive session picker:
-
-```sh
-wherewasai --find
-```
-
-The shorter `-f` flag works too. Type in the search box to filter by your previous prompts; every space-separated word must match. Results are grouped by session, and the preview lists each matching prompt above the conversation.
+Type in the search box to filter by your previous prompts; every space-separated word must match. Results are grouped by session, and the preview lists each matching prompt above the conversation.
 
 | Key | Action |
 | --- | --- |
@@ -75,6 +69,14 @@ The shorter `-f` flag works too. Type in the search box to filter by your previo
 | Ctrl+U | Clear the search |
 | Enter | Resume the selected session |
 | Esc or Ctrl+C | Quit |
+
+To print the sessions instead, with their provider, ID, last-updated time, and first prompt:
+
+```sh
+wherewasai --list
+```
+
+The shorter `-l` flag works too.
 
 ## How It Works
 

@@ -24,8 +24,8 @@ A Go CLI that lists AI coding sessions for the current working directory and let
 - `internal/search` wraps `sahilm/fuzzy` with multi-term matching, stable recency ties, and rune indexes for highlighting.
 - `internal/tui` contains the Bubble Tea model and Lip Gloss rendering.
 
-- `wherewasai` prints a table: session ID, last-modified time, first prompt.
-- `wherewasai -f` / `--find` opens the terminal picker. Selecting a row resumes it with the provider CLI via `syscall.Exec` (`claude --resume <id>`, `opencode --session <id>`, or `pi --session <id>`), replacing the process.
+- `wherewasai` opens the terminal picker. Selecting a row resumes it with the provider CLI via `syscall.Exec` (`claude --resume <id>`, `opencode --session <id>`, or `pi --session <id>`), replacing the process.
+- `wherewasai -l` / `--list` prints a table: provider, session ID, last-modified time, first prompt.
 
 ## Architecture notes
 
