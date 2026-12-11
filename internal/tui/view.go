@@ -216,6 +216,7 @@ func padLines(lines []string, width, height int) string {
 
 // providerIcons mark each provider with its brand symbol and color.
 var providerIcons = map[string]string{
+	"codex":    lipgloss.NewStyle().Foreground(lipgloss.Color("#10A37F")).Render("◎"),
 	"claude":   lipgloss.NewStyle().Foreground(lipgloss.Color("#D97757")).Render("✻"),
 	"opencode": lipgloss.NewStyle().Foreground(lipgloss.Color("#FAB283")).Render("▣"),
 	"pi":       lipgloss.NewStyle().Foreground(lipgloss.Color("#8ABEB7")).Render("π"),

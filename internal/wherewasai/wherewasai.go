@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/farbodsalimi/wherewasai/internal/claude"
+	"github.com/farbodsalimi/wherewasai/internal/codex"
 	"github.com/farbodsalimi/wherewasai/internal/opencode"
 	"github.com/farbodsalimi/wherewasai/internal/pi"
 	"github.com/farbodsalimi/wherewasai/internal/session"
@@ -134,6 +135,10 @@ func newProviders(currentDir string) ([]provider, error) {
 	if err != nil {
 		return nil, err
 	}
+	codexDatabase, err := codex.Locate()
+	if err != nil {
+		return nil, err
+	}
 	return []provider{
 		{
 			name:    "claude",
@@ -152,6 +157,12 @@ func newProviders(currentDir string) ([]provider, error) {
 			load:    func(dir string) ([]session.Session, error) { return pi.LoadSessions(piDir, dir) },
 			preview: func(output io.Writer, id string) error { return pi.Preview(output, piDir, id) },
 			resume:  pi.Resume,
+		},
+		{
+			name:    "codex",
+			load:    func(dir string) ([]session.Session, error) { return codex.LoadSessions(codexDatabase, dir) },
+			preview: func(output io.Writer, id string) error { return codex.Preview(output, codexDatabase, id) },
+			resume:  codex.Resume,
 		},
 	}, nil
 }
