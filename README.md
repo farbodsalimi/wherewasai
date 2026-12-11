@@ -4,7 +4,7 @@ Pick up an old AI coding session where you left off.
 
 Using more than one AI coding agent? Run `wherewasai` in any repo to fuzzy-search your past prompts across all your sessions for that project, then jump back into one with a keypress.
 
-It works with Claude Code, OpenCode, and pi, and support for more agents is planned. See [Provider Support](#provider-support).
+It works with Claude Code, OpenCode, pi, and Codex, and support for more agents is planned. See [Provider Support](#provider-support).
 
 ![wherewasai picker searching prompts, with matching sessions on the left and a Markdown preview of the conversation on the right](docs/img.png)
 
@@ -26,14 +26,14 @@ Sessions from every installed provider are merged into one list. Each picker row
 | ✻ [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | Supported | `~/.claude/projects/<project>/*.jsonl` (respects `CLAUDE_CONFIG_DIR`) | `claude --resume <id>` |
 | ▣ [OpenCode](https://opencode.ai) | Supported | `~/.local/share/opencode/opencode.db`, read-only (respects `XDG_DATA_HOME`) | `opencode --session <id>` |
 | π [pi](https://github.com/earendil-works/pi) | Supported | `~/.pi/agent/sessions/<project>/*.jsonl` (respects `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, and `sessionDir` in pi's `settings.json`) | `pi --session <id>` |
-| [Codex](https://github.com/openai/codex) | Planned | — | — |
+| ◎ [Codex](https://github.com/openai/codex) | Supported | `~/.codex/state_<n>.sqlite`, read-only, and the rollout files it lists (respects `CODEX_HOME`) | `codex resume <id>` |
 | [Google Antigravity](https://antigravity.google) | Planned | — | — |
 
 A provider that isn't installed simply contributes no sessions. If one fails to load, `wherewasai` prints a warning and shows the rest.
 
 ## Requirements
 
-- At least one supported AI coding assistant: Claude Code (`claude`), OpenCode (`opencode`), or pi (`pi`)
+- At least one supported AI coding assistant: Claude Code (`claude`), OpenCode (`opencode`), pi (`pi`), or Codex (`codex`)
 - Go 1.27 or later to install with `go install` or build from source
 
 ## Install
