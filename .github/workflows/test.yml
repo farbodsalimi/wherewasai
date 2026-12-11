@@ -18,4 +18,4 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make lint
-      - run: go test -race ./...
+      - run: make test
