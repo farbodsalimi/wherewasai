@@ -2,7 +2,9 @@
 
 Pick up an old AI coding session where you left off.
 
-`wherewasai` lists the AI coding sessions associated with your current directory. Its interactive picker searches every prompt you wrote, previews the conversation, and resumes the selected session.
+Using more than one AI coding agent? Run `wherewasai` in any repo to fuzzy-search your past prompts across all your sessions for that project, then jump back into one with a keypress.
+
+It works with Claude Code, OpenCode, and pi, and support for more agents is planned. See [Provider Support](#provider-support).
 
 ![wherewasai picker searching prompts, with matching sessions on the left and a Markdown preview of the conversation on the right](docs/img.png)
 
@@ -19,11 +21,13 @@ Pick up an old AI coding session where you left off.
 
 Sessions from every installed provider are merged into one list. Each picker row shows its provider's icon and name.
 
-| Provider | Sessions read from | Resumed with |
-| --- | --- | --- |
-| ✻ [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `~/.claude/projects/<project>/*.jsonl` (respects `CLAUDE_CONFIG_DIR`) | `claude --resume <id>` |
-| ▣ [OpenCode](https://opencode.ai) | `~/.local/share/opencode/opencode.db`, read-only (respects `XDG_DATA_HOME`) | `opencode --session <id>` |
-| π [pi](https://github.com/earendil-works/pi) | `~/.pi/agent/sessions/<project>/*.jsonl` (respects `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, and `sessionDir` in pi's `settings.json`) | `pi --session <id>` |
+| Provider | Status | Sessions read from | Resumed with |
+| --- | --- | --- | --- |
+| ✻ [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | Supported | `~/.claude/projects/<project>/*.jsonl` (respects `CLAUDE_CONFIG_DIR`) | `claude --resume <id>` |
+| ▣ [OpenCode](https://opencode.ai) | Supported | `~/.local/share/opencode/opencode.db`, read-only (respects `XDG_DATA_HOME`) | `opencode --session <id>` |
+| π [pi](https://github.com/earendil-works/pi) | Supported | `~/.pi/agent/sessions/<project>/*.jsonl` (respects `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, and `sessionDir` in pi's `settings.json`) | `pi --session <id>` |
+| [Codex](https://github.com/openai/codex) | Planned | — | — |
+| [Google Antigravity](https://antigravity.google) | Planned | — | — |
 
 A provider that isn't installed simply contributes no sessions. If one fails to load, `wherewasai` prints a warning and shows the rest.
 
