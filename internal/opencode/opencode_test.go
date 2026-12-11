@@ -59,6 +59,7 @@ func TestLoadSessions(t *testing.T) {
 	tests := []struct {
 		name       string
 		currentDir string
+		missingDB  bool
 		want       []summary
 	}{
 		{
@@ -78,12 +79,21 @@ func TestLoadSessions(t *testing.T) {
 			name:       "no sessions",
 			currentDir: "/none",
 		},
+		{
+			name:       "missing database has no sessions",
+			currentDir: "/repo",
+			missingDB:  true,
+		},
 	}
 
 	database := newDatabase(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sessions, err := LoadSessions(database, tt.currentDir)
+			path := database
+			if tt.missingDB {
+				path = filepath.Join(t.TempDir(), "missing.db")
+			}
+			sessions, err := LoadSessions(path, tt.currentDir)
 			require.NoError(t, err)
 
 			var got []summary
@@ -93,12 +103,6 @@ func TestLoadSessions(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
-}
-
-func TestLoadSessionsMissingDatabase(t *testing.T) {
-	sessions, err := LoadSessions(filepath.Join(t.TempDir(), "missing.db"), "/repo")
-	require.NoError(t, err)
-	assert.Nil(t, sessions)
 }
 
 func TestPreview(t *testing.T) {

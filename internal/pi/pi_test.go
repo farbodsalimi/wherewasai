@@ -35,13 +35,22 @@ func header(id, cwd, timestamp string) string {
 	return `{"type":"session","id":"` + id + `","timestamp":"` + timestamp + `","cwd":"` + cwd + `"}` + "\n"
 }
 
+func makeUnreadable(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, os.Chmod(path, 0))
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("file permissions are not enforced for this user")
+	}
+}
+
 func TestLoadSessions(t *testing.T) {
 	at := func(hour, minute int) time.Time { return time.Date(2026, 1, 1, hour, minute, 0, 0, time.UTC) }
 
 	tests := []struct {
-		name  string
-		files map[string]string
-		want  []session.Session
+		name       string
+		files      map[string]string
+		unreadable string
+		want       []session.Session
 	}{
 		{
 			name:  "parses prompts and last activity",
@@ -66,6 +75,15 @@ func TestLoadSessions(t *testing.T) {
 			},
 		},
 		{
+			name: "skips unreadable files",
+			files: map[string]string{
+				"a_good.jsonl":       header("good", "/work/project", "2026-01-01T09:00:00Z"),
+				"b_unreadable.jsonl": header("unreadable", "/work/project", "2026-01-01T10:00:00Z"),
+			},
+			unreadable: "b_unreadable.jsonl",
+			want:       []session.Session{session.New("pi", "good", at(9, 0), nil)},
+		},
+		{
 			name: "missing directory has no sessions",
 		},
 	}
@@ -74,6 +92,9 @@ func TestLoadSessions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			directory := filepath.Join(t.TempDir(), "sessions")
 			writeFiles(t, directory, tt.files)
+			if tt.unreadable != "" {
+				makeUnreadable(t, filepath.Join(directory, tt.unreadable))
+			}
 
 			got, err := LoadSessions(directory, "/work/project")
 			require.NoError(t, err)
@@ -177,22 +198,4 @@ func TestLocate(t *testing.T) {
 			assert.Equal(t, want, got)
 		})
 	}
-}
-
-func TestLoadSessionsSkipsUnreadableFiles(t *testing.T) {
-	directory := filepath.Join(t.TempDir(), "sessions")
-	writeFiles(t, directory, map[string]string{
-		"a_good.jsonl":       header("good", "/work/project", "2026-01-01T09:00:00Z"),
-		"b_unreadable.jsonl": header("unreadable", "/work/project", "2026-01-01T10:00:00Z"),
-	})
-	require.NoError(t, os.Chmod(filepath.Join(directory, "b_unreadable.jsonl"), 0))
-	if _, err := os.ReadFile(filepath.Join(directory, "b_unreadable.jsonl")); err == nil {
-		t.Skip("file permissions are not enforced for this user")
-	}
-
-	got, err := LoadSessions(directory, "/work/project")
-	require.NoError(t, err)
-	assert.Equal(t, []session.Session{
-		session.New("pi", "good", time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC), nil),
-	}, got)
 }

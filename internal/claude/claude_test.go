@@ -38,13 +38,22 @@ func userLine(cwd, timestamp, prompt string) string {
 	return `{"type":"user","cwd":"` + cwd + `","timestamp":"` + timestamp + `","message":{"content":"` + prompt + `"}}` + "\n"
 }
 
+func makeUnreadable(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, os.Chmod(path, 0))
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("file permissions are not enforced for this user")
+	}
+}
+
 func TestLoadSessions(t *testing.T) {
 	at := func(hour, minute int) time.Time { return time.Date(2026, 1, 1, hour, minute, 0, 0, time.UTC) }
 
 	tests := []struct {
-		name  string
-		files map[string]string
-		want  []session.Session
+		name       string
+		files      map[string]string
+		unreadable string
+		want       []session.Session
 	}{
 		{
 			name:  "parses prompts and last activity",
@@ -80,6 +89,15 @@ func TestLoadSessions(t *testing.T) {
 			},
 		},
 		{
+			name: "skips unreadable files",
+			files: map[string]string{
+				"good.jsonl":       userLine("/work/project", "2026-01-01T09:00:00Z", "good"),
+				"unreadable.jsonl": userLine("/work/project", "2026-01-01T10:00:00Z", "unreadable"),
+			},
+			unreadable: "unreadable.jsonl",
+			want:       []session.Session{session.New("claude", "good", at(9, 0), []string{"good"})},
+		},
+		{
 			name: "missing directory has no sessions",
 		},
 	}
@@ -88,6 +106,9 @@ func TestLoadSessions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			directory := filepath.Join(t.TempDir(), "project")
 			writeFiles(t, directory, tt.files)
+			if tt.unreadable != "" {
+				makeUnreadable(t, filepath.Join(directory, tt.unreadable))
+			}
 
 			got, err := LoadSessions(directory, "/work/project")
 			require.NoError(t, err)
@@ -100,17 +121,27 @@ func TestPreview(t *testing.T) {
 	tests := []struct {
 		name     string
 		contents string
+		id       string
 		want     string
+		wantErr  bool
 	}{
 		{
 			name:     "prints main-thread turns without harness markup",
 			contents: sessionContents,
+			id:       "abc",
 			want:     "## User\n\nfirst\nprompt\n\nmore\n\n## Assistant\n\nanswer\n\n## User\n\n/review \n pr 12\n\n",
 		},
 		{
 			name:     "skips turns with no text",
 			contents: `{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}` + "\n",
+			id:       "abc",
 			want:     "",
+		},
+		{
+			name:     "missing session",
+			contents: sessionContents,
+			id:       "missing",
+			wantErr:  true,
 		},
 	}
 
@@ -120,14 +151,15 @@ func TestPreview(t *testing.T) {
 			writeFiles(t, directory, map[string]string{"abc.jsonl": tt.contents})
 
 			var output bytes.Buffer
-			require.NoError(t, Preview(&output, directory, "abc"))
+			err := Preview(&output, directory, tt.id)
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, output.String())
 		})
 	}
-}
-
-func TestPreviewMissingSession(t *testing.T) {
-	assert.Error(t, Preview(&bytes.Buffer{}, t.TempDir(), "missing"))
 }
 
 func TestLocate(t *testing.T) {
@@ -179,22 +211,4 @@ func TestLocate(t *testing.T) {
 			assert.Equal(t, filepath.Join(projects, tt.want), got)
 		})
 	}
-}
-
-func TestLoadSessionsSkipsUnreadableFiles(t *testing.T) {
-	directory := filepath.Join(t.TempDir(), "project")
-	writeFiles(t, directory, map[string]string{
-		"good.jsonl":       userLine("/work/project", "2026-01-01T09:00:00Z", "good"),
-		"unreadable.jsonl": userLine("/work/project", "2026-01-01T10:00:00Z", "unreadable"),
-	})
-	require.NoError(t, os.Chmod(filepath.Join(directory, "unreadable.jsonl"), 0))
-	if _, err := os.ReadFile(filepath.Join(directory, "unreadable.jsonl")); err == nil {
-		t.Skip("file permissions are not enforced for this user")
-	}
-
-	got, err := LoadSessions(directory, "/work/project")
-	require.NoError(t, err)
-	assert.Equal(t, []session.Session{
-		session.New("claude", "good", time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC), []string{"good"}),
-	}, got)
 }
