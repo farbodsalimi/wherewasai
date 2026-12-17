@@ -19,7 +19,7 @@ go test -run TestUserPrompts ./internal/claude   # single test
 A Go CLI that lists AI coding sessions for the current working directory and lets you fuzzy-find and resume one. Supported providers: Claude Code, OpenCode, pi, and Codex.
 
 - `main.go` is the process entrypoint; `cmd/root.go` defines the Cobra root command and its flags, and delegates to `internal/wherewasai`.
-- `internal/wherewasai` coordinates command behavior.
+- `internal/wherewasai` coordinates command behavior: one file per command (`list.go`, `find.go`, `backup.go`), plus `sessions.go` (loading and merging every provider's sessions) and `provider.go` (provider wiring).
 - `internal/claude`, `internal/opencode`, `internal/pi`, and `internal/codex` contain each provider's session discovery, parsing, preview, and resume behavior. `internal/session` holds the shared `Session` type and `session.New`. `internal/transcript` holds the JSONL helpers shared by Claude Code and pi (file listing, tolerant line reading, content text, cwd matching, preview turns).
 - `internal/search` wraps `sahilm/fuzzy` with multi-term matching, stable recency ties, and rune indexes for highlighting.
 - `internal/tui` contains the Bubble Tea model and Lip Gloss rendering.
