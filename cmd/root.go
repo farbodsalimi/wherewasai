@@ -47,7 +47,10 @@ Picker keys:
   wherewasai
 
   # List sessions for the current directory
-  wherewasai --list`,
+  wherewasai --list
+
+  # Back up sessions for the current directory to a zip file
+  wherewasai backup`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -60,6 +63,7 @@ Picker keys:
 	}
 
 	rootCmd.Flags().BoolVarP(&list, "list", "l", false, "print the sessions instead of opening the picker")
+	rootCmd.AddCommand(newBackupCommand())
 
 	return rootCmd
 }

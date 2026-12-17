@@ -96,6 +96,58 @@ func TestFiles(t *testing.T) {
 	}
 }
 
+func TestDirs(t *testing.T) {
+	directory := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "a.jsonl"), nil, 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(directory, "b"), 0o700))
+
+	tests := []struct {
+		name      string
+		directory string
+		want      []string
+	}{
+		{name: "only directories", directory: directory, want: []string{filepath.Join(directory, "b")}},
+		{name: "missing directory", directory: filepath.Join(directory, "missing")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Dirs(tt.directory)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestCopy(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "a.jsonl")
+	require.NoError(t, os.WriteFile(path, []byte("{}\n{\"torn"), 0o600))
+
+	tests := []struct {
+		name    string
+		path    string
+		want    string
+		wantErr error
+	}{
+		{name: "copies the file verbatim", path: path, want: "{}\n{\"torn"},
+		{name: "missing file", path: filepath.Join(directory, "missing.jsonl"), wantErr: os.ErrNotExist},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			err := Copy(&output, tt.path)
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, output.String())
+		})
+	}
+}
+
 func TestSameDir(t *testing.T) {
 	real := t.TempDir()
 	real, err := filepath.EvalSymlinks(real)

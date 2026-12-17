@@ -128,6 +128,16 @@ func TestLoadSessions(t *testing.T) {
 			want:       []summary{{ID: "elsewhere", Prompt: "legacy prompt", Prompts: []string{"legacy prompt"}}},
 		},
 		{
+			name:       "empty directory matches every directory",
+			currentDir: "",
+			want: []summary{
+				{ID: "elsewhere", Prompt: "legacy prompt", Prompts: []string{"legacy prompt"}},
+				{ID: "missing", Prompt: "remembered prompt", Prompts: []string{"remembered prompt"}},
+				{ID: "new", Prompt: "first prompt", Prompts: []string{"first prompt", "second"}},
+				{ID: "old", Prompt: "legacy prompt", Prompts: []string{"legacy prompt"}},
+			},
+		},
+		{
 			name:       "no sessions",
 			currentDir: "/none",
 		},
@@ -207,6 +217,33 @@ func TestPreview(t *testing.T) {
 				assert.NotContains(t, output.String(), unwanted)
 			}
 			assert.Equal(t, len(tt.contains), strings.Count(output.String(), "## "))
+		})
+	}
+}
+
+func TestExport(t *testing.T) {
+	tests := []struct {
+		name    string
+		id      string
+		want    string
+		wantErr bool
+	}{
+		{name: "copies the rollout", id: "old", want: messageRollout},
+		{name: "unknown thread", id: "nope", wantErr: true},
+		{name: "missing rollout", id: "missing", wantErr: true},
+	}
+
+	database := newDatabase(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			err := Export(&output, database, tt.id)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, output.String())
 		})
 	}
 }

@@ -84,6 +84,15 @@ wherewasai --list
 
 The shorter `-l` flag works too.
 
+To save the sessions to a zip file:
+
+```sh
+wherewasai backup                        # sessions for the current directory
+wherewasai backup --all -o sessions.zip  # every session from every directory
+```
+
+Each session is stored as `<provider>/<id>.jsonl`, with a `manifest.json` listing each session's provider, ID, last-updated time, and first prompt. Claude Code, pi, and Codex transcripts are copied as is. OpenCode sessions are exported from its database as JSON lines. An existing file is never overwritten.
+
 ## How It Works
 
 `wherewasai` resolves the current directory (following symlinks), asks each provider for the sessions started there, and keeps only the prompts you typed, dropping tool results, subagent messages, and harness metadata.

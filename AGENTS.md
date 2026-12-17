@@ -26,6 +26,7 @@ A Go CLI that lists AI coding sessions for the current working directory and let
 
 - `wherewasai` opens the terminal picker. Selecting a row resumes it with the provider CLI via `syscall.Exec` (`claude --resume <id>`, `opencode --session <id>`, `pi --session <id>`, or `codex resume <id>`), replacing the process.
 - `wherewasai -l` / `--list` prints a table: provider, session ID, last-modified time, first prompt.
+- `wherewasai backup [-o file.zip] [--all]` writes each session's `Export` output to `<provider>/<id>.jsonl` in a new zip, plus `manifest.json`. `--all` loads every directory's sessions: providers treat an empty current directory as "match everything", and `allProviders` spans every Claude and pi session directory.
 
 ## Architecture notes
 

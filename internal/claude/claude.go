@@ -47,16 +47,10 @@ type logEntry struct {
 // Locate returns the Claude sessions directory for currentDir, which must
 // already have its symlinks resolved.
 func Locate(currentDir string) (string, error) {
-	claudeHome := os.Getenv("CLAUDE_CONFIG_DIR")
-	if claudeHome == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("get home directory: %w", err)
-		}
-		claudeHome = filepath.Join(home, ".claude")
+	projects, err := projectsDir()
+	if err != nil {
+		return "", err
 	}
-
-	projects := filepath.Join(claudeHome, "projects")
 	projectKey := nonAlphanumeric.ReplaceAllString(currentDir, "-")
 	if len(projectKey) <= maxProjectKey {
 		return filepath.Join(projects, projectKey), nil
@@ -84,8 +78,30 @@ func Locate(currentDir string) (string, error) {
 	return filepath.Join(projects, projectKey), nil
 }
 
+// Directories returns every project's sessions directory.
+func Directories() ([]string, error) {
+	projects, err := projectsDir()
+	if err != nil {
+		return nil, err
+	}
+	return transcript.Dirs(projects)
+}
+
+func projectsDir() (string, error) {
+	claudeHome := os.Getenv("CLAUDE_CONFIG_DIR")
+	if claudeHome == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("get home directory: %w", err)
+		}
+		claudeHome = filepath.Join(home, ".claude")
+	}
+	return filepath.Join(claudeHome, "projects"), nil
+}
+
 // LoadSessions returns the sessions in directory that were started in
-// currentDir, which must already have its symlinks resolved.
+// currentDir, which must already have its symlinks resolved. An empty
+// currentDir matches every session.
 func LoadSessions(directory, currentDir string) ([]session.Session, error) {
 	paths, err := transcript.Files(directory)
 	if err != nil {
@@ -106,7 +122,7 @@ func LoadSessions(directory, currentDir string) ([]session.Session, error) {
 		}
 		// Different directories can map to the same project key, so check the
 		// recorded cwd when there is one.
-		if found.cwd != "" && !transcript.SameDir(found.cwd, currentDir) {
+		if currentDir != "" && found.cwd != "" && !transcript.SameDir(found.cwd, currentDir) {
 			continue
 		}
 		id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
@@ -130,6 +146,11 @@ func Preview(output io.Writer, directory, id string) error {
 		}
 		transcript.WriteTurn(output, role, cleanPrompt(transcript.Text(entry.Message.Content)))
 	})
+}
+
+// Export writes the raw transcript of a session to output.
+func Export(output io.Writer, directory, id string) error {
+	return transcript.Copy(output, filepath.Join(directory, filepath.Base(id)+".jsonl"))
 }
 
 // Resume replaces the current process with claude resuming session id.

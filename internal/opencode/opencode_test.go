@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -76,6 +77,15 @@ func TestLoadSessions(t *testing.T) {
 			want:       []summary{{ID: "ses_elsewhere", Prompt: "(no prompt)"}},
 		},
 		{
+			name:       "empty directory matches every directory",
+			currentDir: "",
+			want: []summary{
+				{ID: "ses_elsewhere", Prompt: "(no prompt)"},
+				{ID: "ses_new", Prompt: "first prompt", Prompts: []string{"first prompt", "second"}},
+				{ID: "ses_old", Prompt: "(no prompt)"},
+			},
+		},
+		{
 			name:       "no sessions",
 			currentDir: "/none",
 		},
@@ -136,6 +146,46 @@ func TestPreview(t *testing.T) {
 			for _, unwanted := range tt.notContain {
 				assert.NotContains(t, output.String(), unwanted)
 			}
+		})
+	}
+}
+
+func TestExport(t *testing.T) {
+	tests := []struct {
+		name    string
+		id      string
+		want    []string
+		wantErr bool
+	}{
+		{
+			name: "writes the session, then each message and its parts",
+			id:   "ses_new",
+			want: []string{
+				`{"data":{"directory":"/repo","id":"ses_new","parent_id":null,"time_archived":null,"time_updated":2000},"type":"session"}`,
+				`{"data":{"role":"user"},"id":"msg_1","time_created":1,"type":"message"}`,
+				`{"data":{"type":"text","text":"<system-reminder>x</system-reminder>","synthetic":true},"id":"prt_1","message_id":"msg_1","type":"part"}`,
+				`{"data":{"type":"text","text":"first\n  prompt"},"id":"prt_2","message_id":"msg_1","type":"part"}`,
+				`{"data":{"role":"assistant"},"id":"msg_2","time_created":2,"type":"message"}`,
+				`{"data":{"type":"reasoning","text":"thinking"},"id":"prt_3","message_id":"msg_2","type":"part"}`,
+				`{"data":{"type":"text","text":"answer"},"id":"prt_4","message_id":"msg_2","type":"part"}`,
+				`{"data":{"role":"user"},"id":"msg_3","time_created":3,"type":"message"}`,
+				`{"data":{"type":"text","text":"second"},"id":"prt_5","message_id":"msg_3","type":"part"}`,
+			},
+		},
+		{name: "unknown session", id: "nope", wantErr: true},
+	}
+
+	database := newDatabase(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			err := Export(&output, database, tt.id)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, strings.Split(strings.TrimSpace(output.String()), "\n"))
 		})
 	}
 }

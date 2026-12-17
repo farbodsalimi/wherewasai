@@ -32,23 +32,9 @@ type logEntry struct {
 // directory set by $PI_CODING_AGENT_SESSION_DIR or the sessionDir setting
 // holds every project's sessions; otherwise each project has its own.
 func Locate(currentDir string) (string, error) {
-	agentDir := os.Getenv("PI_CODING_AGENT_DIR")
-	if agentDir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("get home directory: %w", err)
-		}
-		agentDir = filepath.Join(home, ".pi", "agent")
-	}
-	agentDir = expandHome(agentDir)
-
-	if dir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); dir != "" {
-		return expandHome(dir), nil
-	}
-	if dir, err := settingsSessionDir(filepath.Join(agentDir, "settings.json")); err != nil {
-		return "", err
-	} else if dir != "" {
-		return dir, nil
+	agentDir, shared, err := sessionRoot()
+	if err != nil || shared != "" {
+		return shared, err
 	}
 
 	projectKey := strings.TrimPrefix(currentDir, string(filepath.Separator))
@@ -56,8 +42,41 @@ func Locate(currentDir string) (string, error) {
 	return filepath.Join(agentDir, "sessions", "--"+projectKey+"--"), nil
 }
 
+// Directories returns every directory that holds pi sessions.
+func Directories() ([]string, error) {
+	agentDir, shared, err := sessionRoot()
+	if err != nil {
+		return nil, err
+	}
+	if shared != "" {
+		return []string{shared}, nil
+	}
+	return transcript.Dirs(filepath.Join(agentDir, "sessions"))
+}
+
+// sessionRoot returns the agent directory and, when one is configured, the
+// session directory shared by every project.
+func sessionRoot() (agentDir, shared string, err error) {
+	agentDir = os.Getenv("PI_CODING_AGENT_DIR")
+	if agentDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", "", fmt.Errorf("get home directory: %w", err)
+		}
+		agentDir = filepath.Join(home, ".pi", "agent")
+	}
+	agentDir = expandHome(agentDir)
+
+	if dir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); dir != "" {
+		return agentDir, expandHome(dir), nil
+	}
+	shared, err = settingsSessionDir(filepath.Join(agentDir, "settings.json"))
+	return agentDir, shared, err
+}
+
 // LoadSessions returns the sessions in directory that were started in
-// currentDir, which must already have its symlinks resolved.
+// currentDir, which must already have its symlinks resolved. An empty
+// currentDir matches every session.
 func LoadSessions(directory, currentDir string) ([]session.Session, error) {
 	paths, err := transcript.Files(directory)
 	if err != nil {
@@ -76,7 +95,7 @@ func LoadSessions(directory, currentDir string) ([]session.Session, error) {
 			fmt.Fprintf(os.Stderr, "wherewasai: skipping %v\n", err)
 			continue
 		}
-		if found == nil || !transcript.SameDir(found.cwd, currentDir) {
+		if found == nil || (currentDir != "" && !transcript.SameDir(found.cwd, currentDir)) {
 			continue
 		}
 		sessions = append(sessions, session.New("pi", found.id, found.modified, found.prompts))
@@ -102,6 +121,15 @@ func Preview(output io.Writer, directory, id string) error {
 		}
 		transcript.WriteTurn(output, role, transcript.Text(entry.Message.Content))
 	})
+}
+
+// Export writes the raw transcript of a session to output.
+func Export(output io.Writer, directory, id string) error {
+	path, err := findSession(directory, id)
+	if err != nil {
+		return err
+	}
+	return transcript.Copy(output, path)
 }
 
 // Resume replaces the current process with pi resuming session id.
