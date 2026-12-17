@@ -31,6 +31,37 @@ func Files(directory string) ([]string, error) {
 	return paths, nil
 }
 
+// Dirs returns the subdirectories of directory. A missing directory has none.
+func Dirs(directory string) ([]string, error) {
+	entries, err := os.ReadDir(directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read sessions directory: %w", err)
+	}
+	var dirs []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			dirs = append(dirs, filepath.Join(directory, entry.Name()))
+		}
+	}
+	return dirs, nil
+}
+
+// Copy writes the raw contents of a session file to output.
+func Copy(output io.Writer, path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", path, err)
+	}
+	defer file.Close()
+	if _, err := io.Copy(output, file); err != nil {
+		return fmt.Errorf("copy %s: %w", path, err)
+	}
+	return nil
+}
+
 // Each calls visit for every parseable line of a session file. Agents append
 // to sessions while they run, so a torn or malformed line is skipped.
 func Each[T any](path string, visit func(T)) error {

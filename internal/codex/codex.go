@@ -70,7 +70,8 @@ func Locate() (string, error) {
 }
 
 // LoadSessions returns the top-level, unarchived sessions started in
-// directory, newest first. A missing database yields no sessions.
+// directory, newest first. An empty directory matches every session. A
+// missing database yields no sessions.
 func LoadSessions(database, directory string) ([]session.Session, error) {
 	if database == "" {
 		return nil, nil
@@ -88,7 +89,7 @@ func LoadSessions(database, directory string) ([]session.Session, error) {
 	rows, err := db.Query(`
 		SELECT id, rollout_path, COALESCE(updated_at_ms, updated_at * 1000), first_user_message
 		FROM threads
-		WHERE cwd = ? AND archived = 0 AND agent_role IS NULL AND attached_thread_parent_id IS NULL`, directory)
+		WHERE (? = '' OR cwd = ?) AND archived = 0 AND agent_role IS NULL AND attached_thread_parent_id IS NULL`, directory, directory)
 	if err != nil {
 		return nil, fmt.Errorf("query codex threads: %w", err)
 	}
@@ -131,15 +132,9 @@ func LoadSessions(database, directory string) ([]session.Session, error) {
 
 // Preview prints the conversation text of a session as markdown.
 func Preview(output io.Writer, database, id string) error {
-	db, err := open(database)
+	rollout, err := rolloutPath(database, id)
 	if err != nil {
 		return err
-	}
-	defer db.Close()
-
-	var rollout string
-	if err := db.QueryRow(`SELECT rollout_path FROM threads WHERE id = ?`, id).Scan(&rollout); err != nil {
-		return fmt.Errorf("find codex thread %s: %w", id, err)
 	}
 	return eachTurn(rollout, func(role, text string) {
 		heading := "User"
@@ -148,6 +143,29 @@ func Preview(output io.Writer, database, id string) error {
 		}
 		transcript.WriteTurn(output, heading, text)
 	})
+}
+
+// Export writes the raw rollout transcript of a session to output.
+func Export(output io.Writer, database, id string) error {
+	rollout, err := rolloutPath(database, id)
+	if err != nil {
+		return err
+	}
+	return transcript.Copy(output, rollout)
+}
+
+func rolloutPath(database, id string) (string, error) {
+	db, err := open(database)
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+
+	var rollout string
+	if err := db.QueryRow(`SELECT rollout_path FROM threads WHERE id = ?`, id).Scan(&rollout); err != nil {
+		return "", fmt.Errorf("find codex thread %s: %w", id, err)
+	}
+	return rollout, nil
 }
 
 func Resume(id string) error {

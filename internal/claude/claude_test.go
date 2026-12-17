@@ -53,6 +53,7 @@ func TestLoadSessions(t *testing.T) {
 		name       string
 		files      map[string]string
 		unreadable string
+		everyDir   bool
 		want       []session.Session
 	}{
 		{
@@ -70,6 +71,18 @@ func TestLoadSessions(t *testing.T) {
 				"other.jsonl": userLine("/work-project", "2026-01-01T11:00:00Z", "other"),
 			},
 			want: []session.Session{session.New("claude", "mine", at(10, 0), []string{"mine"})},
+		},
+		{
+			name:     "empty directory matches every directory",
+			everyDir: true,
+			files: map[string]string{
+				"mine.jsonl":  userLine("/work/project", "2026-01-01T10:00:00Z", "mine"),
+				"other.jsonl": userLine("/work-project", "2026-01-01T11:00:00Z", "other"),
+			},
+			want: []session.Session{
+				session.New("claude", "other", at(11, 0), []string{"other"}),
+				session.New("claude", "mine", at(10, 0), []string{"mine"}),
+			},
 		},
 		{
 			name:  "keeps sessions that record no cwd",
@@ -110,7 +123,11 @@ func TestLoadSessions(t *testing.T) {
 				makeUnreadable(t, filepath.Join(directory, tt.unreadable))
 			}
 
-			got, err := LoadSessions(directory, "/work/project")
+			currentDir := "/work/project"
+			if tt.everyDir {
+				currentDir = ""
+			}
+			got, err := LoadSessions(directory, currentDir)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
@@ -209,6 +226,34 @@ func TestLocate(t *testing.T) {
 			got, err := Locate(tt.currentDir)
 			require.NoError(t, err)
 			assert.Equal(t, filepath.Join(projects, tt.want), got)
+		})
+	}
+}
+
+func TestExport(t *testing.T) {
+	tests := []struct {
+		name    string
+		id      string
+		want    string
+		wantErr bool
+	}{
+		{name: "copies the transcript", id: "abc", want: sessionContents},
+		{name: "missing session", id: "missing", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			writeFiles(t, directory, map[string]string{"abc.jsonl": sessionContents})
+
+			var output bytes.Buffer
+			err := Export(&output, directory, tt.id)
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, output.String())
 		})
 	}
 }
